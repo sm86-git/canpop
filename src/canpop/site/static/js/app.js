@@ -1,0 +1,440 @@
+/**
+ * Dashboard controller: state management, URL hash sync, data loading,
+ * KPI ribbon rendering, and tab orchestration.
+ */
+
+import { fmtInt, fmtSignedInt, fmtSignedPct, parsePeriodYears } from "./theme.js";
+import { renderTabBalance } from "./tab_balance.js";
+import { renderTabMigration } from "./tab_migration.js";
+import { renderTabEconomy } from "./tab_economy.js";
+import { renderTabSocial } from "./tab_social.js";
+
+const VALID_TABS = new Set(["balance", "migration", "economy", "social"]);
+
+const state = {
+  tab: "balance",
+  period: "2025/2026",
+  includeTerritories: false,
+  scale: "pct",
+  focusGeo: "",
+  trendWindow: "recent",
+  corridorView: "heatmap",
+  affordMetric: "cpi",
+  tableSort: { key: "rank", dir: "asc" },
+};
+
+const datasets = {
+  manifest: null,
+  balance: null,
+  migration: null,
+  economy: null,
+  social: null,
+};
+
+async function fetchJson(path) {
+  const resp = await fetch(`./${path}`);
+  if (!resp.ok) throw new Error(`Failed to fetch ${path} (HTTP ${resp.status})`);
+  return resp.json();
+}
+
+function readHashState(periods, latestPeriod) {
+  const raw = window.location.hash.replace(/^#/, "");
+  if (!raw) {
+    state.period = latestPeriod;
+    return;
+  }
+  const params = new URLSearchParams(raw);
+  const tab = params.get("tab");
+  if (tab && VALID_TABS.has(tab)) state.tab = tab;
+  const p = params.get("period");
+  state.period = p && periods.includes(p) ? p : latestPeriod;
+  state.includeTerritories = params.get("terr") === "1";
+  state.scale = params.get("scale") === "count" ? "count" : "pct";
+  state.focusGeo = params.get("focus") || "";
+}
+
+function writeHashState() {
+  const params = new URLSearchParams();
+  params.set("tab", state.tab);
+  params.set("period", state.period);
+  if (state.includeTerritories) params.set("terr", "1");
+  if (state.scale !== "pct") params.set("scale", state.scale);
+  if (state.focusGeo) params.set("focus", state.focusGeo);
+  window.history.replaceState(null, "", `#${params.toString()}`);
+}
+
+function renderMastheadAndDownloads() {
+  const periodObj = datasets.balance.by_period[state.period];
+  const provinceSet = new Set(datasets.balance.provinces);
+  const activeCount = periodObj
+    ? periodObj.rows.filter((r) => state.includeTerritories || provinceSet.has(r.geo)).length
+    : 10;
+  const [y0, y1] = parsePeriodYears(state.period);
+  const scopeText = state.includeTerritories
+    ? `${activeCount} provinces & territories`
+    : `${activeCount} provinces`;
+
+  const sub = document.getElementById("subtitle");
+  if (sub) {
+    sub.textContent =
+      `Where Canada is growing, shrinking & why  |  ${scopeText}  |  ` +
+      `July 1, ${y0} – July 1, ${y1}  |  Ranked by total population growth`;
+  }
+
+  const dlRoot = document.getElementById("download-links");
+  if (dlRoot && !dlRoot.childElementCount && datasets.manifest?.downloads) {
+    const dl = datasets.manifest.downloads;
+    if (dl.provinces_png) {
+      const a = document.createElement("a");
+      a.className = "dl-link";
+      a.href = `./${dl.provinces_png}`;
+      a.download = "";
+      a.textContent = "↓ 250 DPI Print PNG (Provinces)";
+      dlRoot.appendChild(a);
+    }
+    if (dl.territories_churn_png) {
+      const a = document.createElement("a");
+      a.className = "dl-link";
+      a.href = `./${dl.territories_churn_png}`;
+      a.download = "";
+      a.textContent = "↓ 250 DPI Print PNG (+Territories & Churn)";
+      dlRoot.appendChild(a);
+    }
+  }
+}
+
+function renderKpiRibbon() {
+  const root = document.getElementById("kpi-ribbon");
+  if (!root || !datasets.balance) return;
+
+  const periods = datasets.balance.periods;
+  const idx = periods.indexOf(state.period);
+  const cur = datasets.balance.by_period[state.period];
+  const prev = idx > 0 ? datasets.balance.by_period[periods[idx - 1]] : null;
+  if (!cur) return;
+
+  const ca = cur.canada;
+  const prevCa = prev?.canada;
+  const provinceSet = new Set(datasets.balance.provinces);
+  const visible = cur.rows.filter((r) => state.includeTerritories || provinceSet.has(r.geo));
+  const leader = visible[0];
+  const leaderLabel = leader ? datasets.balance.labels[leader.geo] || leader.geo : "—";
+
+  const deltaPp =
+    ca && prevCa && ca.tot_pct !== null && prevCa.tot_pct !== null
+      ? ca.tot_pct - prevCa.tot_pct
+      : null;
+  const deltaStr =
+    deltaPp !== null
+      ? `${deltaPp >= 0 ? "+" : "−"}${Math.abs(deltaPp).toFixed(2)} pp vs. ${periods[idx - 1]}`
+      : "First period in series";
+
+  const cards = [
+    {
+      label: `Canada Population (${state.period.split("/")[1]})`,
+      value: ca ? fmtInt(ca.pop1) : "—",
+      sub: ca ? `Start Jul 1: ${fmtInt(ca.pop0)}` : "",
+      cls: "",
+    },
+    {
+      label: "Canada Net Growth",
+      value: ca ? fmtSignedPct(ca.tot_pct, 2, ca.tot) : "—",
+      sub: ca ? `${fmtSignedInt(ca.tot)} (${deltaStr})` : "",
+      cls: ca && ca.tot < 0 ? "neg" : "",
+    },
+    {
+      label: "Net International (incl. NPRs)",
+      value: ca ? fmtSignedInt(ca.intl) : "—",
+      sub: ca ? `Imm ${fmtInt(ca.imm)} · Net NPR ${fmtSignedInt(ca.npr)}` : "",
+      cls: ca && ca.intl < 0 ? "neg" : "",
+    },
+    {
+      label: "Natural Change (Canada)",
+      value: ca ? fmtSignedInt(ca.nat) : "—",
+      sub: ca ? `Births ${fmtInt(ca.births)} · Deaths ${fmtInt(ca.deaths)}` : "",
+      cls: ca && ca.nat < 0 ? "neg" : "",
+    },
+    {
+      label: "Fastest Growing",
+      value: leader ? fmtSignedPct(leader.tot_pct, 2, leader.tot) : "—",
+      sub: leader ? `${leaderLabel} (${fmtSignedInt(leader.tot)})` : "",
+      cls: "",
+    },
+  ];
+
+  root.innerHTML = "";
+  for (const c of cards) {
+    const card = document.createElement("div");
+    card.className = "kpi-card";
+    const lbl = document.createElement("div");
+    lbl.className = "kpi-label";
+    lbl.textContent = c.label;
+    const val = document.createElement("div");
+    val.className = c.cls ? `kpi-value ${c.cls}` : "kpi-value";
+    val.textContent = c.value;
+    const sub = document.createElement("div");
+    sub.className = "kpi-sub";
+    sub.textContent = c.sub;
+    card.append(lbl, val, sub);
+    root.appendChild(card);
+  }
+}
+
+function syncControlsFromState() {
+  const periods = datasets.balance.periods;
+  const pIdx = Math.max(0, periods.indexOf(state.period));
+
+  const sel = document.getElementById("period-select");
+  const slider = document.getElementById("period-slider");
+  if (sel) sel.value = state.period;
+  if (slider) slider.value = String(pIdx);
+
+  document.querySelectorAll("#preset-pills .pill").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.period === state.period);
+  });
+
+  document.getElementById("btn-prov-only")?.classList.toggle("active", !state.includeTerritories);
+  document.getElementById("btn-with-terr")?.classList.toggle("active", state.includeTerritories);
+  document.getElementById("btn-scale-pct")?.classList.toggle("active", state.scale === "pct");
+  document.getElementById("btn-scale-count")?.classList.toggle("active", state.scale === "count");
+  document.getElementById("btn-trend-recent")?.classList.toggle("active", state.trendWindow === "recent");
+  document.getElementById("btn-trend-all")?.classList.toggle("active", state.trendWindow === "all");
+  document.getElementById("btn-corridor-heatmap")?.classList.toggle("active", state.corridorView === "heatmap");
+  document.getElementById("btn-corridor-bars")?.classList.toggle("active", state.corridorView === "bars");
+  document.getElementById("btn-afford-cpi")?.classList.toggle("active", state.affordMetric === "cpi");
+  document.getElementById("btn-afford-income")?.classList.toggle("active", state.affordMetric === "income");
+
+  // Populate focus jurisdiction selector for current period + scope
+  const focusSel = document.getElementById("focus-select");
+  const clearBtn = document.getElementById("btn-clear-focus");
+  const periodObj = datasets.balance.by_period[state.period];
+  const provinceSet = new Set(datasets.balance.provinces);
+  if (focusSel && periodObj) {
+    const visibleGeos = periodObj.rows
+      .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
+      .map((r) => r.geo);
+    if (state.focusGeo && !visibleGeos.includes(state.focusGeo)) {
+      state.focusGeo = "";
+    }
+    focusSel.innerHTML = `<option value="">All (none highlighted)</option>`;
+    for (const g of visibleGeos) {
+      const opt = document.createElement("option");
+      opt.value = g;
+      opt.textContent = datasets.balance.labels[g] || g;
+      focusSel.appendChild(opt);
+    }
+    focusSel.value = state.focusGeo;
+  }
+  if (clearBtn) clearBtn.hidden = !state.focusGeo;
+
+  // Tabs
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    const active = btn.dataset.tab === state.tab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.classList.toggle("active", panel.dataset.tabPanel === state.tab);
+  });
+}
+
+const callbacks = {
+  onToggleFocus(geo) {
+    state.focusGeo = state.focusGeo === geo ? "" : geo;
+    renderAll();
+  },
+  onJumpPeriod(period) {
+    if (datasets.balance.periods.includes(period)) {
+      state.period = period;
+      renderAll();
+    }
+  },
+};
+
+function renderAll() {
+  syncControlsFromState();
+  writeHashState();
+  renderMastheadAndDownloads();
+  renderKpiRibbon();
+
+  if (state.tab === "balance") {
+    renderTabBalance(datasets.balance, state, callbacks);
+  } else if (state.tab === "migration") {
+    renderTabMigration(datasets.balance, datasets.migration, state, callbacks);
+  } else if (state.tab === "economy") {
+    renderTabEconomy(datasets.balance, datasets.economy, state, callbacks);
+  } else if (state.tab === "social") {
+    renderTabSocial(datasets.balance, datasets.social, state, callbacks);
+  }
+}
+
+function wireEvents() {
+  const periods = datasets.balance.periods;
+
+  document.getElementById("period-select")?.addEventListener("change", (e) => {
+    state.period = e.target.value;
+    renderAll();
+  });
+  document.getElementById("period-slider")?.addEventListener("input", (e) => {
+    state.period = periods[Number(e.target.value)];
+    renderAll();
+  });
+  document.querySelectorAll("#preset-pills .pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (periods.includes(btn.dataset.period)) {
+        state.period = btn.dataset.period;
+        renderAll();
+      }
+    });
+  });
+
+  document.getElementById("btn-prov-only")?.addEventListener("click", () => {
+    state.includeTerritories = false;
+    renderAll();
+  });
+  document.getElementById("btn-with-terr")?.addEventListener("click", () => {
+    state.includeTerritories = true;
+    renderAll();
+  });
+  document.getElementById("btn-scale-pct")?.addEventListener("click", () => {
+    state.scale = "pct";
+    renderAll();
+  });
+  document.getElementById("btn-scale-count")?.addEventListener("click", () => {
+    state.scale = "count";
+    renderAll();
+  });
+
+  document.getElementById("focus-select")?.addEventListener("change", (e) => {
+    state.focusGeo = e.target.value;
+    renderAll();
+  });
+  document.getElementById("btn-clear-focus")?.addEventListener("click", () => {
+    state.focusGeo = "";
+    renderAll();
+  });
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.tab = btn.dataset.tab;
+      renderAll();
+    });
+  });
+
+  // Panel-local toggles
+  document.getElementById("btn-trend-recent")?.addEventListener("click", () => {
+    state.trendWindow = "recent";
+    renderAll();
+  });
+  document.getElementById("btn-trend-all")?.addEventListener("click", () => {
+    state.trendWindow = "all";
+    renderAll();
+  });
+  document.getElementById("btn-corridor-heatmap")?.addEventListener("click", () => {
+    state.corridorView = "heatmap";
+    renderAll();
+  });
+  document.getElementById("btn-corridor-bars")?.addEventListener("click", () => {
+    state.corridorView = "bars";
+    renderAll();
+  });
+  document.getElementById("btn-afford-cpi")?.addEventListener("click", () => {
+    state.affordMetric = "cpi";
+    renderAll();
+  });
+  document.getElementById("btn-afford-income")?.addEventListener("click", () => {
+    state.affordMetric = "income";
+    renderAll();
+  });
+
+  // Sync on browser back/forward hash navigation
+  window.addEventListener("hashchange", () => {
+    readHashState(periods, datasets.balance.latest_period);
+    renderAll();
+  });
+
+  // Table header sorting
+  document.querySelectorAll("#balance-table th[data-sort]").forEach((th) => {
+    th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      if (state.tableSort.key === key) {
+        state.tableSort.dir = state.tableSort.dir === "asc" ? "desc" : "asc";
+      } else {
+        state.tableSort = { key, dir: key === "rank" || key === "geo" ? "asc" : "desc" };
+      }
+      renderAll();
+    });
+  });
+}
+
+async function init() {
+  try {
+    if (!window.Plotly) {
+      throw new Error("Plotly.js failed to load from CDN. Check network access or ad-blocker settings.");
+    }
+    datasets.manifest = await fetchJson("data/manifest.json");
+    const files = datasets.manifest.files || {};
+
+    const loaders = [fetchJson(files.balance.path).then((d) => { datasets.balance = d; })];
+    if (files.migration) {
+      loaders.push(fetchJson(files.migration.path).then((d) => { datasets.migration = d; }));
+    }
+    if (files.economy) {
+      loaders.push(fetchJson(files.economy.path).then((d) => { datasets.economy = d; }));
+    }
+    if (files.social) {
+      loaders.push(fetchJson(files.social.path).then((d) => { datasets.social = d; }));
+    }
+    await Promise.all(loaders);
+
+    const periods = datasets.balance.periods;
+    const latest = datasets.balance.latest_period;
+    const latestEndYear = latest.split("/")[1];
+    const earliestStartYear = periods[0].split("/")[0];
+
+    const latestPill = document.getElementById("pill-latest");
+    if (latestPill) {
+      latestPill.dataset.period = latest;
+      latestPill.textContent = `${latest} Latest`;
+    }
+    const recentBtn = document.getElementById("btn-trend-recent");
+    if (recentBtn) recentBtn.textContent = `2015–${latestEndYear}`;
+    const allBtn = document.getElementById("btn-trend-all");
+    if (allBtn) allBtn.textContent = `${earliestStartYear}–${latestEndYear}`;
+
+    const sel = document.getElementById("period-select");
+    const slider = document.getElementById("period-slider");
+    if (sel) {
+      sel.innerHTML = "";
+      for (const p of [...periods].reverse()) {
+        const opt = document.createElement("option");
+        opt.value = p;
+        opt.textContent = p;
+        sel.appendChild(opt);
+      }
+    }
+    if (slider) {
+      slider.min = "0";
+      slider.max = String(periods.length - 1);
+    }
+
+    readHashState(periods, latest);
+
+    const footerBuild = document.getElementById("footer-build");
+    if (footerBuild) {
+      const kb = (datasets.manifest.total_json_gzip_bytes / 1024).toFixed(1);
+      footerBuild.textContent =
+        `Built ${datasets.manifest.built_at_utc} · Static JSON bundle: ${kb} KB gzipped · ` +
+        "Net international = Immigrants − Net emigration + Net NPRs · Natural = Births − Deaths.";
+    }
+
+    wireEvents();
+    renderAll();
+  } catch (err) {
+    const sub = document.getElementById("subtitle");
+    if (sub) sub.textContent = `Error loading dashboard data: ${err.message}`;
+    console.error(err);
+  }
+}
+
+window.addEventListener("DOMContentLoaded", init);

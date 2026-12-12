@@ -1,0 +1,380 @@
+"""Build the self-contained static multi-panel dashboard for GitHub Pages."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+from functools import partial
+import gzip
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import math
+from pathlib import Path
+import shutil
+import sys
+import urllib.error
+
+from canpop.chart import render_demographic_chart
+from canpop.data import (
+    DISPLAY_NAMES,
+    PROVINCES,
+    TERRITORIES,
+    TERRITORY_COMBINED,
+    _read_statcan_csv,
+    ensure_dataset,
+    load_demographic_balance,
+)
+from canpop.datasets.economy import export_economy_payload
+from canpop.datasets.migration import export_migration_payload
+from canpop.datasets.social import export_social_payload
+
+STATIC_SRC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def _clean_float(val: object, digits: int = 3) -> float | None:
+    if val is None:
+        return None
+    f = float(val)
+    if math.isnan(f) or math.isinf(f):
+        return None
+    return round(f, digits)
+
+
+def _available_periods(data_dir: Path, refresh: bool = False) -> list[str]:
+    zip_comp = ensure_dataset("17100008", data_dir, refresh=refresh)
+    zip_pop = ensure_dataset("17100009", data_dir, refresh=refresh)
+    comp_df = _read_statcan_csv(
+        zip_comp, "17100008", ("REF_DATE", "GEO", "Components of population growth", "VALUE")
+    )
+    pop_df = _read_statcan_csv(zip_pop, "17100009", ("REF_DATE", "GEO", "VALUE"))
+    pop_jul_years = {
+        int(str(d)[:4])
+        for d in pop_df["REF_DATE"].dropna().unique()
+        if "-07" in str(d)
+    }
+    valid: list[str] = []
+    for p in sorted(comp_df["REF_DATE"].dropna().unique().tolist()):
+        s = str(p)
+        if "/" not in s:
+            continue
+        y0, y1 = int(s.split("/")[0]), int(s.split("/")[1])
+        if y0 in pop_jul_years and y1 in pop_jul_years:
+            valid.append(s)
+    if not valid:
+        raise ValueError("No complete demographic periods found in StatCan tables.")
+    return valid
+
+
+def export_balance_payload(
+    data_dir: Path | str = Path("data"),
+    refresh: bool = False,
+) -> dict[str, object]:
+    """Export all reconciled annual demographic periods (1971/1972–latest) for Tab 1."""
+    data_path = Path(data_dir)
+    periods = _available_periods(data_path, refresh=refresh)
+    # Refresh 17100021 once if requested so per-period loop hits cache cleanly
+    ensure_dataset("17100021", data_path, refresh=refresh)
+
+    by_period: dict[str, dict[str, object]] = {}
+    for period in periods:
+        ds = load_demographic_balance(
+            period=period,
+            data_dir=data_path,
+            include_territories=True,
+            include_gross_churn=True,
+            refresh=False,
+        )
+        rows: list[dict[str, object]] = []
+        for _, r in ds.df.iterrows():
+            rows.append(
+                {
+                    "geo": str(r["geo"]),
+                    "pop0": int(r["pop_start"]),
+                    "pop1": int(r["pop_end"]),
+                    "tot": int(r["total_change"]),
+                    "births": int(r["births"]),
+                    "deaths": int(r["deaths"]),
+                    "nat": int(r["natural_change"]),
+                    "inter": int(r["interprovincial"]),
+                    "intl": int(r["international"]),
+                    "imm": int(r["immigrants"]),
+                    "emig": int(r["net_emigration"]),
+                    "npr": int(r["net_npr"]),
+                    "resid": int(r["residual_statcan"]),
+                    "in_m": int(r["interprov_in"]),
+                    "out_m": int(r["interprov_out"]),
+                    "churn": _clean_float(r["gross_churn_ratio"], 2),
+                    "tot_pct": _clean_float(r["total_pct"], 4),
+                    "inter_pct": _clean_float(r["interprovincial_pct"], 4),
+                    "intl_pct": _clean_float(r["international_pct"], 4),
+                    "nat_pct": _clean_float(r["natural_pct"], 4),
+                    "resid_pct": _clean_float(r["residual_pct"], 4),
+                    "gross_pct": _clean_float(r["gross_migration_pct"], 3),
+                }
+            )
+
+        ca = ds.canada_summary
+        canada_entry = (
+            {
+                "pop0": int(ca["pop_start"]),
+                "pop1": int(ca["pop_end"]),
+                "tot": int(ca["total_change"]),
+                "births": int(ca["births"]),
+                "deaths": int(ca["deaths"]),
+                "nat": int(ca["natural_change"]),
+                "intl": int(ca["international"]),
+                "imm": int(ca["immigrants"]),
+                "emig": int(ca["net_emigration"]),
+                "npr": int(ca["net_npr"]),
+                "resid": int(ca["residual_statcan"]),
+                "tot_pct": _clean_float(ca["total_pct"], 4),
+            }
+            if ca
+            else None
+        )
+        by_period[period] = {"rows": rows, "canada": canada_entry}
+
+    return {
+        "schema_version": 1,
+        "periods": periods,
+        "latest_period": periods[-1],
+        "provinces": list(PROVINCES),
+        "territories": list(TERRITORIES) + [TERRITORY_COMBINED],
+        "labels": dict(DISPLAY_NAMES),
+        "by_period": by_period,
+        "sources": {
+            "components": "Table 17-10-0008-01",
+            "population": "Table 17-10-0009-01",
+            "interprov_churn": "Table 17-10-0021-01",
+        },
+    }
+
+
+def _write_strict_json(path: Path, payload: dict[str, object]) -> tuple[int, int]:
+    """Write compact strict JSON (forbidding NaN/Infinity) and return (raw_bytes, gz_bytes)."""
+    text = json.dumps(payload, allow_nan=False, separators=(",", ":"))
+    raw = text.encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(raw)
+    gz_size = len(gzip.compress(raw, compresslevel=9))
+    return len(raw), gz_size
+
+
+def build_site(
+    data_dir: Path | str = Path("data"),
+    out_dir: Path | str = Path("site"),
+    phases: set[int] | None = None,
+    refresh: bool = False,
+    skip_pngs: bool = False,
+) -> dict[str, object]:
+    """Build the complete static GitHub Pages bundle in out_dir and return its manifest."""
+    active_phases = {1, 2, 3, 4} if phases is None else set(phases)
+    if 1 not in active_phases:
+        raise ValueError("Phase 1 (core demographic balance) must always be included.")
+    unknown = active_phases - {1, 2, 3, 4}
+    if unknown:
+        raise ValueError(f"Unsupported phase number(s): {sorted(unknown)}")
+
+    data_path = Path(data_dir)
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    # Copy static frontend assets (index.html, css/, js/)
+    if not STATIC_SRC_DIR.exists():
+        raise FileNotFoundError(
+            f"Static frontend assets directory missing at {STATIC_SRC_DIR}."
+        )
+    shutil.copytree(STATIC_SRC_DIR, out_path, dirs_exist_ok=True)
+
+    data_out = out_path / "data"
+    data_out.mkdir(parents=True, exist_ok=True)
+
+    files_meta: dict[str, dict[str, object]] = {}
+
+    balance_payload = export_balance_payload(data_dir=data_path, refresh=refresh)
+    raw_b, gz_b = _write_strict_json(data_out / "balance.json", balance_payload)
+    files_meta["balance"] = {"path": "data/balance.json", "bytes": raw_b, "gzip_bytes": gz_b}
+    latest_period = str(balance_payload["latest_period"])
+
+    phase_exporters = (
+        (2, "migration", export_migration_payload),
+        (3, "economy", export_economy_payload),
+        (4, "social", export_social_payload),
+    )
+    for phase_num, key, exporter in phase_exporters:
+        target_json = data_out / f"{key}.json"
+        if phase_num in active_phases:
+            payload = exporter(data_dir=data_path, refresh=refresh)
+            raw_sz, gz_sz = _write_strict_json(target_json, payload)
+            files_meta[key] = {
+                "path": f"data/{key}.json",
+                "bytes": raw_sz,
+                "gzip_bytes": gz_sz,
+            }
+        else:
+            target_json.unlink(missing_ok=True)
+
+    # Pre-render flagship 250 DPI print PNGs for the latest period (clean stale PNGs first)
+    downloads_meta: dict[str, str] = {}
+    dl_dir = out_path / "downloads"
+    if dl_dir.exists():
+        for stale_png in dl_dir.glob("*.png"):
+            stale_png.unlink(missing_ok=True)
+    if not skip_pngs:
+        slug = latest_period.replace("/", "_")
+        dl_dir.mkdir(parents=True, exist_ok=True)
+
+        ds_prov = load_demographic_balance(
+            period=latest_period,
+            data_dir=data_path,
+            include_territories=False,
+            include_gross_churn=False,
+        )
+        prov_png = f"canadian_demographic_balance_{slug}.png"
+        render_demographic_chart(ds_prov, dl_dir / prov_png, dpi=250)
+        downloads_meta["provinces_png"] = f"downloads/{prov_png}"
+
+        ds_terr = load_demographic_balance(
+            period=latest_period,
+            data_dir=data_path,
+            include_territories=True,
+            include_gross_churn=True,
+        )
+        terr_png = f"canadian_demographic_balance_{slug}_territories_churn.png"
+        render_demographic_chart(ds_terr, dl_dir / terr_png, dpi=250)
+        downloads_meta["territories_churn_png"] = f"downloads/{terr_png}"
+
+    total_gz = sum(int(v["gzip_bytes"]) for v in files_meta.values())
+    manifest: dict[str, object] = {
+        "schema_version": 1,
+        "built_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "latest_period": latest_period,
+        "included_phases": sorted(active_phases),
+        "files": files_meta,
+        "total_json_gzip_bytes": total_gz,
+        "downloads": downloads_meta,
+    }
+    _write_strict_json(data_out / "manifest.json", manifest)
+    # Prevent GitHub Pages Jekyll processing from ignoring dot/underscore paths
+    (out_path / ".nojekyll").write_text("", encoding="utf-8")
+    return manifest
+
+
+def _parse_phases(raw: str) -> set[int]:
+    out: set[int] = set()
+    for part in raw.split(","):
+        p = part.strip()
+        if not p:
+            continue
+        if "-" in p:
+            pieces = p.split("-")
+            if len(pieces) != 2 or not pieces[0].isdigit() or not pieces[1].isdigit():
+                raise ValueError(f"Invalid phase range: {p!r}")
+            lo, hi = int(pieces[0]), int(pieces[1])
+            if lo > hi or lo < 1 or hi > 4:
+                raise ValueError(
+                    f"Invalid phase range {p!r}: expected ascending range within 1–4."
+                )
+            out.update(range(lo, hi + 1))
+        else:
+            if not p.isdigit():
+                raise ValueError(f"Invalid phase number: {p!r}")
+            val = int(p)
+            if val < 1 or val > 4:
+                raise ValueError(f"Unsupported phase number(s): {[val]}")
+            out.add(val)
+    if not out:
+        raise ValueError("No phases specified.")
+    return out
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="canpop-build-site",
+        description="Build the static GitHub Pages Canadian Demographic Dashboard.",
+    )
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path("data"),
+        help="Directory for cached StatCan ZIP archives (default: ./data).",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path("site"),
+        help="Output static site directory (default: ./site).",
+    )
+    parser.add_argument(
+        "--phases",
+        default="1-4",
+        help="Comma/range list of phases to build (default: 1-4; e.g., '1' or '1,2').",
+    )
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Force re-download of StatCan ZIPs before building.",
+    )
+    parser.add_argument(
+        "--skip-pngs",
+        action="store_true",
+        help="Skip rendering flagship 250 DPI print PNG downloads.",
+    )
+    parser.add_argument(
+        "--serve",
+        action="store_true",
+        help="Start a local HTTP preview server after building.",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Port for local --serve preview (default: 8000).",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        phases = _parse_phases(args.phases)
+        manifest = build_site(
+            data_dir=args.data_dir,
+            out_dir=args.out_dir,
+            phases=phases,
+            refresh=args.refresh,
+            skip_pngs=args.skip_pngs,
+        )
+    except (ValueError, OSError, urllib.error.URLError) as exc:
+        parser.error(str(exc))
+
+    print(f"Built static site in: {args.out_dir.resolve()}")
+    print(f"Latest period: {manifest['latest_period']} | Phases: {manifest['included_phases']}")
+    for key, meta in manifest["files"].items():
+        print(
+            f"  data/{key}.json: {meta['bytes'] / 1024:.1f} KB raw "
+            f"({meta['gzip_bytes'] / 1024:.1f} KB gzip)"
+        )
+    print(f"Total JSON payload: {manifest['total_json_gzip_bytes'] / 1024:.1f} KB gzipped")
+
+    if args.serve:
+        if not (1 <= args.port <= 65535):
+            parser.error(f"--port must be between 1 and 65535 (got {args.port}).")
+        handler = partial(SimpleHTTPRequestHandler, directory=str(args.out_dir.resolve()))
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
+        except OSError as exc:
+            parser.error(f"Could not bind preview server on 127.0.0.1:{args.port}: {exc}")
+        print(f"\nServing preview at http://127.0.0.1:{args.port}/ (Ctrl+C to stop)")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopped preview server.")
+        finally:
+            server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

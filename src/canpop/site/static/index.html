@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Canadian Demographic Balance — Interactive Dashboard</title>
+  <link rel="stylesheet" href="./css/style.css" />
+  <script
+    src="https://cdn.plot.ly/plotly-2.35.2.min.js"
+    integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7"
+    crossorigin="anonymous"
+    defer
+  ></script>
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="masthead">
+      <div class="masthead-left">
+        <h1>THE CANADIAN DEMOGRAPHIC BALANCE</h1>
+        <p id="subtitle" class="subtitle">
+          Where Canada is growing, shrinking &amp; why &nbsp;|&nbsp; Loading Statistics Canada data…
+        </p>
+      </div>
+      <div class="masthead-actions" id="download-links"></div>
+    </header>
+
+    <section class="control-bar" aria-label="Global dashboard controls">
+      <div class="control-group control-period">
+        <label for="period-select">Period (Jul 1 – Jul 1)</label>
+        <div class="period-row">
+          <select id="period-select" aria-label="Select demographic period"></select>
+          <input id="period-slider" type="range" min="0" max="54" value="54" aria-label="Period slider" />
+        </div>
+        <div class="preset-pills" id="preset-pills">
+          <button type="button" id="pill-latest" class="pill" data-period="2025/2026">Latest</button>
+          <button type="button" class="pill" data-period="2023/2024">2023/2024 Peak</button>
+          <button type="button" class="pill" data-period="2019/2020">2019/2020 Pre-COVID</button>
+          <button type="button" class="pill" data-period="1985/1986">1985/1986</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>Jurisdictions</label>
+        <div class="segmented" role="group" aria-label="Jurisdiction scope">
+          <button type="button" id="btn-prov-only" class="seg-btn active">10 Provinces</button>
+          <button type="button" id="btn-with-terr" class="seg-btn">+ Territories</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>Scale (Tab 1)</label>
+        <div class="segmented" role="group" aria-label="Metric scale">
+          <button type="button" id="btn-scale-pct" class="seg-btn active">% of Pop</button>
+          <button type="button" id="btn-scale-count" class="seg-btn">Headcount</button>
+        </div>
+      </div>
+
+      <div class="control-group control-focus">
+        <label for="focus-select">Highlight Jurisdiction</label>
+        <div class="focus-row">
+          <select id="focus-select" aria-label="Highlight jurisdiction">
+            <option value="">All (none highlighted)</option>
+          </select>
+          <button type="button" id="btn-clear-focus" class="btn-subtle" hidden>Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="kpi-ribbon" id="kpi-ribbon" aria-label="National summary KPIs"></section>
+
+    <nav class="tab-nav" role="tablist" aria-label="Dashboard panels">
+      <button type="button" class="tab-btn active" role="tab" data-tab="balance" aria-selected="true">
+        1. Demographic Balance &amp; NPRs
+      </button>
+      <button type="button" class="tab-btn" role="tab" data-tab="migration" aria-selected="false">
+        2. Corridors &amp; Permit Mix
+      </button>
+      <button type="button" class="tab-btn" role="tab" data-tab="economy" aria-selected="false">
+        3. Housing &amp; Economy
+      </button>
+      <button type="button" class="tab-btn" role="tab" data-tab="social" aria-selected="false">
+        4. Age, Crime &amp; Health
+      </button>
+    </nav>
+
+    <main id="panel-root">
+      <!-- TAB 1: DEMOGRAPHIC BALANCE -->
+      <section class="tab-panel active" id="panel-balance" data-tab-panel="balance">
+        <div class="grid-hero">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Components of Population Growth</h2>
+                <p class="card-sub">Click any bar or table row to highlight that jurisdiction across all tabs.</p>
+              </div>
+              <span class="badge badge-aligned" id="badge-balance">Exact Reconciliation (0 diff)</span>
+            </div>
+            <div id="chart-balance" class="chart-box chart-tall"></div>
+          </article>
+
+          <article class="card card-table">
+            <div class="card-header">
+              <div>
+                <h2>Ranked Summary Table</h2>
+                <p class="card-sub">Click column headers to sort; click a row to focus.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table id="balance-table" class="data-table">
+                <thead>
+                  <tr>
+                    <th data-sort="rank" class="num">Rk</th>
+                    <th data-sort="geo">Jurisdiction</th>
+                    <th data-sort="births" class="num">Births</th>
+                    <th data-sort="deaths" class="num">Deaths</th>
+                    <th data-sort="tot" class="num">Net Chg</th>
+                    <th data-sort="tot_pct" class="num">Total %</th>
+                    <th data-sort="churn" class="num">Churn</th>
+                  </tr>
+                </thead>
+                <tbody id="balance-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+
+        <div class="grid-two">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>International Split: Permanent vs. Non-Permanent Residents</h2>
+                <p class="card-sub">Separates structural permanent migration (Immigrants − Net Emigration) from Net NPRs.</p>
+              </div>
+              <span class="badge badge-aligned">Table 17-10-0008-01</span>
+            </div>
+            <div id="chart-npr-split" class="chart-box chart-med"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Multi-Year Population Growth Trajectory</h2>
+                <p class="card-sub">Total annual growth % over time with dashed marker on the selected period.</p>
+              </div>
+              <div class="segmented segmented-sm">
+                <button type="button" id="btn-trend-recent" class="seg-btn active">2015–2026</button>
+                <button type="button" id="btn-trend-all" class="seg-btn">1971–2026</button>
+              </div>
+            </div>
+            <div id="chart-trend" class="chart-box chart-med"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAB 2: CORRIDORS & PERMIT MIX -->
+      <section class="tab-panel" id="panel-migration" data-tab-panel="migration">
+        <div class="grid-two">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="corridor-title">Interprovincial Origin → Destination Matrix</h2>
+                <p class="card-sub" id="corridor-sub">Net bilateral flows (Destination gain minus Origin gain) from Table 17-10-0022-01.</p>
+              </div>
+              <div class="segmented segmented-sm">
+                <button type="button" id="btn-corridor-heatmap" class="seg-btn active">Net Heatmap</button>
+                <button type="button" id="btn-corridor-bars" class="seg-btn">Bilateral Flows</button>
+              </div>
+            </div>
+            <div id="chart-corridors" class="chart-box chart-tall"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Gross Mobility vs. Net Interprovincial Migration</h2>
+                <p class="card-sub">Gross turnover (In + Out) as % of pop vs. Net % — bubble size = gross moves.</p>
+              </div>
+              <span class="badge badge-aligned">Table 17-10-0021-01</span>
+            </div>
+            <div id="chart-churn-quadrant" class="chart-box chart-tall"></div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2 id="npr-permit-title">Non-Permanent Resident Stock by Permit Type (Quarterly)</h2>
+              <p class="card-sub">Tracks Work, Study, Dual Work/Study, and Asylum/Protected-Person stocks (2021–2026).</p>
+            </div>
+            <span class="badge badge-aligned">Table 17-10-0121-01</span>
+          </div>
+          <div id="chart-npr-permits" class="chart-box chart-med"></div>
+        </article>
+      </section>
+
+      <!-- TAB 3: HOUSING & ECONOMY -->
+      <section class="tab-panel" id="panel-economy" data-tab-panel="economy">
+        <div class="grid-two">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Housing Starts vs. Implied Household Formation</h2>
+                <p class="card-sub">Exact 4-quarter July–June housing starts per 1,000 pop vs. Net Pop Change ÷ 2.4 per 1,000.</p>
+              </div>
+              <span class="badge" id="badge-housing">Loading…</span>
+            </div>
+            <div id="chart-housing" class="chart-box chart-med"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="afford-title">Shelter Inflation vs. Domestic Migration</h2>
+                <p class="card-sub" id="afford-sub">Tests whether shelter inflation or after-tax income tracks interprovincial inflows.</p>
+              </div>
+              <div class="header-right">
+                <div class="segmented segmented-sm">
+                  <button type="button" id="btn-afford-cpi" class="seg-btn active">Shelter CPI</button>
+                  <button type="button" id="btn-afford-income" class="seg-btn">After-Tax Income</button>
+                </div>
+                <span class="badge" id="badge-afford">Loading…</span>
+              </div>
+            </div>
+            <div id="chart-afford" class="chart-box chart-med"></div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Population Growth vs. Real GDP per Capita Growth</h2>
+              <p class="card-sub">Chained (2017 $) provincial GDP divided by July 1 population — separates headcount growth from living standards.</p>
+            </div>
+            <span class="badge" id="badge-gdp">Loading…</span>
+          </div>
+          <div id="chart-gdp" class="chart-box chart-med"></div>
+        </article>
+      </section>
+
+      <!-- TAB 4: AGE, CRIME & HEALTH -->
+      <section class="tab-panel" id="panel-social" data-tab-panel="social">
+        <div class="grid-two">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Aging &amp; Fertility vs. Natural Population Change</h2>
+                <p class="card-sub">65+ population share vs. natural change %, colored by Total Fertility Rate (replacement = 2.1).</p>
+              </div>
+              <span class="badge" id="badge-age">Loading…</span>
+            </div>
+            <div id="chart-age-fertility" class="chart-box chart-med"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Crime Severity Index (Overall &amp; Violent CSI)</h2>
+                <p class="card-sub">Weighted police-reported crime severity (2006 Canada = 100), ranked by Overall CSI.</p>
+              </div>
+              <span class="badge" id="badge-crime">Loading…</span>
+            </div>
+            <div id="chart-crime" class="chart-box chart-med"></div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Healthcare Access: Adults Without a Regular Provider vs. Aging &amp; Growth</h2>
+              <p class="card-sub">CCHS adults (18+) without a regular healthcare provider vs. 65+ population share; colored by annual pop growth %.</p>
+            </div>
+            <span class="badge" id="badge-health">Loading…</span>
+          </div>
+          <div id="chart-health" class="chart-box chart-med"></div>
+        </article>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p id="footer-sources">
+        Sources: Statistics Canada Tables 17-10-0008-01, 17-10-0009-01, 17-10-0021-01, 17-10-0022-01,
+        17-10-0121-01, 34-10-0135-01, 18-10-0005-01, 36-10-0222-01, 11-10-0190-01, 17-10-0005-01,
+        13-10-0418-01, 35-10-0026-01 &amp; 13-10-0905-01.
+      </p>
+      <p id="footer-build" class="footer-meta"></p>
+    </footer>
+  </div>
+</body>
+</html>
