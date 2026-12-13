@@ -114,6 +114,9 @@ const requiredIds = [
   "afford-sub",
   "chart-gdp",
   "badge-gdp",
+  "gdp-period",
+  "gdp-sources",
+  "balance-period",
   "chart-age-fertility",
   "badge-age",
   "age-fertility-sub",
@@ -365,6 +368,14 @@ for (const period of ["2024/2025", "2025/2026"]) {
   }
   assert.ok(layout.xaxis.title.text.includes("2024/2025"));
   assert.ok(points.hovertemplate.includes("2024/2025"));
+  const note = elements.get("gdp-period").textContent;
+  assert.ok(note.includes("2024/2025"), note);
+  assert.ok(note.includes("2025 vs. 2024"), note);
+  assert.equal(note.includes("2025/2026"), period === "2025/2026");
+}
+for (const dataset of [through2025, null]) {
+  renderTabEconomy(balance, dataset, { ...baseState, period: "1971/1972" }, noopCallbacks);
+  assert.equal(elements.get("gdp-period").textContent, "");
 }
 
 // A missing year must never turn a four-year window into a five-year span.
@@ -415,6 +426,7 @@ window.addEventListener = (name, fn) => { listeners[name] = fn; };
 globalThis.fetch = async (url) => ({ ok: true, json: () => readJson(path.basename(url)) });
 await importMod("app.js");
 await listeners.DOMContentLoaded();
+assert.match(elements.get("balance-period").textContent, /July 1, 1985 to July 1, 1986/);
 const links = elements.get("download-links").children;
 assert.equal(links.length, 2);
 for (const link of links) assert.ok(link.textContent.includes(manifest.latest_period));
