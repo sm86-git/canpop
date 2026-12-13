@@ -78,6 +78,33 @@ body {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
+button.dl-link {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.masthead-tools {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.share-status {
+  margin: 4px 0 0;
+  color: var(--text-sec);
+  font-size: 0.82rem;
+}
+
+.share-status:empty { margin: 0; }
+
+.share-url {
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  font: inherit;
+}
+
 .dl-link:hover {
   background: var(--card-alt);
   border-color: var(--text);
