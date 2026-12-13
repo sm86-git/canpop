@@ -10,9 +10,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 from pathlib import Path
+import re
 import shutil
 import sys
 import urllib.error
+
+import pandas as pd
 
 from canpop.chart import render_demographic_chart
 from canpop.data import (
@@ -20,15 +23,17 @@ from canpop.data import (
     PROVINCES,
     TERRITORIES,
     TERRITORY_COMBINED,
+    _build_demographic_balance_from_frames,
     _read_statcan_csv,
     ensure_dataset,
-    load_demographic_balance,
+    parse_period,
 )
 from canpop.datasets.economy import export_economy_payload
 from canpop.datasets.migration import export_migration_payload
 from canpop.datasets.social import export_social_payload
 
 STATIC_SRC_DIR = Path(__file__).resolve().parent / "static"
+JULY_DATE_RE = re.compile(r"^(\d{4})-07(?:-01)?$")
 
 
 def _clean_float(val: object, digits: int = 3) -> float | None:
@@ -40,49 +45,73 @@ def _clean_float(val: object, digits: int = 3) -> float | None:
     return round(f, digits)
 
 
-def _available_periods(data_dir: Path, refresh: bool = False) -> list[str]:
+def _load_core_frames(
+    data_dir: Path, refresh: bool = False
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Read Tables 17-10-0008, 17-10-0009, and 17-10-0021 once into memory."""
     zip_comp = ensure_dataset("17100008", data_dir, refresh=refresh)
     zip_pop = ensure_dataset("17100009", data_dir, refresh=refresh)
+    zip_churn = ensure_dataset("17100021", data_dir, refresh=refresh)
+
     comp_df = _read_statcan_csv(
-        zip_comp, "17100008", ("REF_DATE", "GEO", "Components of population growth", "VALUE")
+        zip_comp,
+        "17100008",
+        ("REF_DATE", "GEO", "Components of population growth", "VALUE"),
     )
     pop_df = _read_statcan_csv(zip_pop, "17100009", ("REF_DATE", "GEO", "VALUE"))
-    pop_jul_years = {
-        int(str(d)[:4])
-        for d in pop_df["REF_DATE"].dropna().unique()
-        if "-07" in str(d)
-    }
+    churn_df = _read_statcan_csv(
+        zip_churn, "17100021", ("REF_DATE", "GEO", "Interprovincial migrants", "VALUE")
+    )
+    return comp_df, pop_df, churn_df
+
+
+def _available_periods_from_frames(
+    comp_df: pd.DataFrame, pop_df: pd.DataFrame, churn_df: pd.DataFrame
+) -> list[str]:
+    """Compute periods present across all three core tables (08 ∩ 09 ∩ 21)."""
+    pop_jul_years: set[int] = set()
+    for d in pop_df["REF_DATE"].dropna().unique():
+        m = JULY_DATE_RE.match(str(d))
+        if m:
+            pop_jul_years.add(int(m.group(1)))
+
+    churn_periods = {str(p) for p in churn_df["REF_DATE"].dropna().unique()}
     valid: list[str] = []
     for p in sorted(comp_df["REF_DATE"].dropna().unique().tolist()):
         s = str(p)
-        if "/" not in s:
+        try:
+            y0, y1 = parse_period(s)
+        except ValueError:
             continue
-        y0, y1 = int(s.split("/")[0]), int(s.split("/")[1])
-        if y0 in pop_jul_years and y1 in pop_jul_years:
-            valid.append(s)
+        norm = f"{y0:04d}/{y1:04d}"
+        if y0 in pop_jul_years and y1 in pop_jul_years and norm in churn_periods:
+            valid.append(norm)
     if not valid:
-        raise ValueError("No complete demographic periods found in StatCan tables.")
+        raise ValueError("No complete demographic periods found across Tables 08, 09, and 21.")
     return valid
 
 
 def export_balance_payload(
     data_dir: Path | str = Path("data"),
     refresh: bool = False,
+    _frames: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | None = None,
 ) -> dict[str, object]:
     """Export all reconciled annual demographic periods (1971/1972–latest) for Tab 1."""
     data_path = Path(data_dir)
-    periods = _available_periods(data_path, refresh=refresh)
-    # Refresh 17100021 once if requested so per-period loop hits cache cleanly
-    ensure_dataset("17100021", data_path, refresh=refresh)
+    comp_df, pop_df, churn_df = (
+        _frames if _frames is not None else _load_core_frames(data_path, refresh=refresh)
+    )
+    periods = _available_periods_from_frames(comp_df, pop_df, churn_df)
 
     by_period: dict[str, dict[str, object]] = {}
     for period in periods:
-        ds = load_demographic_balance(
+        ds = _build_demographic_balance_from_frames(
             period=period,
-            data_dir=data_path,
+            comp_df=comp_df,
+            pop_df=pop_df,
+            churn_df=churn_df,
             include_territories=True,
             include_gross_churn=True,
-            refresh=False,
         )
         rows: list[dict[str, object]] = []
         for _, r in ds.df.iterrows():
@@ -191,20 +220,31 @@ def build_site(
 
     files_meta: dict[str, dict[str, object]] = {}
 
-    balance_payload = export_balance_payload(data_dir=data_path, refresh=refresh)
+    # Read core tables (08, 09, 21) exactly once for balance export and flagship PNGs
+    core_frames = _load_core_frames(data_path, refresh=refresh)
+    balance_payload = export_balance_payload(
+        data_dir=data_path, refresh=False, _frames=core_frames
+    )
     raw_b, gz_b = _write_strict_json(data_out / "balance.json", balance_payload)
     files_meta["balance"] = {"path": "data/balance.json", "bytes": raw_b, "gzip_bytes": gz_b}
     latest_period = str(balance_payload["latest_period"])
 
     phase_exporters = (
-        (2, "migration", export_migration_payload),
-        (3, "economy", export_economy_payload),
-        (4, "social", export_social_payload),
+        (2, "migration", lambda: export_migration_payload(data_dir=data_path, refresh=refresh)),
+        (
+            3,
+            "economy",
+            # 17100009 was already refreshed above when refresh=True; avoid duplicate download
+            lambda: export_economy_payload(
+                data_dir=data_path, refresh=refresh, refresh_pop=False
+            ),
+        ),
+        (4, "social", lambda: export_social_payload(data_dir=data_path, refresh=refresh)),
     )
     for phase_num, key, exporter in phase_exporters:
         target_json = data_out / f"{key}.json"
         if phase_num in active_phases:
-            payload = exporter(data_dir=data_path, refresh=refresh)
+            payload = exporter()
             raw_sz, gz_sz = _write_strict_json(target_json, payload)
             files_meta[key] = {
                 "path": f"data/{key}.json",
@@ -223,10 +263,13 @@ def build_site(
     if not skip_pngs:
         slug = latest_period.replace("/", "_")
         dl_dir.mkdir(parents=True, exist_ok=True)
+        comp_df, pop_df, churn_df = core_frames
 
-        ds_prov = load_demographic_balance(
+        ds_prov = _build_demographic_balance_from_frames(
             period=latest_period,
-            data_dir=data_path,
+            comp_df=comp_df,
+            pop_df=pop_df,
+            churn_df=None,
             include_territories=False,
             include_gross_churn=False,
         )
@@ -236,9 +279,11 @@ def build_site(
         downloads_meta["provinces_png"] = f"downloads/{prov_png}"
         downloads_meta["preview_png"] = "downloads/preview.png"
 
-        ds_terr = load_demographic_balance(
+        ds_terr = _build_demographic_balance_from_frames(
             period=latest_period,
-            data_dir=data_path,
+            comp_df=comp_df,
+            pop_df=pop_df,
+            churn_df=churn_df,
             include_territories=True,
             include_gross_churn=True,
         )
@@ -339,8 +384,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.serve and not (1 <= args.port <= 65535):
+        parser.error(f"--port must be between 1 and 65535 (got {args.port}).")
+
     try:
         phases = _parse_phases(args.phases)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    try:
         manifest = build_site(
             data_dir=args.data_dir,
             out_dir=args.out_dir,
@@ -348,8 +401,11 @@ def main(argv: list[str] | None = None) -> int:
             refresh=args.refresh,
             skip_pngs=args.skip_pngs,
         )
-    except (ValueError, OSError, urllib.error.URLError) as exc:
+    except ValueError as exc:
         parser.error(str(exc))
+    except (OSError, urllib.error.URLError) as exc:
+        print(f"canpop-build-site: error: {exc}", file=sys.stderr)
+        return 1
 
     print(f"Built static site in: {args.out_dir.resolve()}")
     print(f"Latest period: {manifest['latest_period']} | Phases: {manifest['included_phases']}")
@@ -361,13 +417,15 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Total JSON payload: {manifest['total_json_gzip_bytes'] / 1024:.1f} KB gzipped")
 
     if args.serve:
-        if not (1 <= args.port <= 65535):
-            parser.error(f"--port must be between 1 and 65535 (got {args.port}).")
         handler = partial(SimpleHTTPRequestHandler, directory=str(args.out_dir.resolve()))
         try:
             server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
         except OSError as exc:
-            parser.error(f"Could not bind preview server on 127.0.0.1:{args.port}: {exc}")
+            print(
+                f"canpop-build-site: error: could not bind preview server on 127.0.0.1:{args.port}: {exc}",
+                file=sys.stderr,
+            )
+            return 1
         print(f"\nServing preview at http://127.0.0.1:{args.port}/ (Ctrl+C to stop)")
         try:
             server.serve_forever()

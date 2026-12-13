@@ -56,6 +56,10 @@ def load_origin_destination_all(
         & out["destination"].isin(ALL_JURISDICTIONS)
         & (out["origin"] != out["destination"])
     ].reset_index(drop=True)
+    if out.empty:
+        raise ValueError(
+            "Table 17-10-0022-01 returned no bilateral interprovincial migration rows."
+        )
     return out
 
 
@@ -101,6 +105,11 @@ def load_npr_by_permit(
             v = r.get(src_col)
             rec[dst_key] = 0 if pd.isna(v) else int(round(float(v)))
         records.append(rec)
+
+    if not records:
+        raise ValueError(
+            "Table 17-10-0121-01 returned no non-permanent resident permit rows."
+        )
 
     result = pd.DataFrame(records).sort_values(["geo", "ref_date"]).reset_index(drop=True)
     return result

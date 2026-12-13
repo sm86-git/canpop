@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import io
 import re
+import shutil
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 import zlib
@@ -99,10 +102,18 @@ def parse_period(period: str) -> tuple[int, int]:
     return start_year, end_year
 
 
-def ensure_dataset(table_id: str, data_dir: Path, refresh: bool = False) -> Path:
+def ensure_dataset(
+    table_id: str,
+    data_dir: Path,
+    refresh: bool = False,
+    max_retries: int = 3,
+    retry_backoff_s: float = 1.0,
+) -> Path:
     """Ensure a StatCan ZIP archive is cached locally in data_dir and return its path."""
     if table_id not in STATCAN_URLS:
         raise ValueError(f"Unsupported StatCan table ID: {table_id!r}")
+    if max_retries < 1:
+        raise ValueError(f"max_retries must be >= 1 (got {max_retries}).")
 
     data_dir.mkdir(parents=True, exist_ok=True)
     zip_path = data_dir / f"{table_id}-eng.zip"
@@ -119,27 +130,38 @@ def ensure_dataset(table_id: str, data_dir: Path, refresh: bool = False) -> Path
         url,
         headers={"User-Agent": "canpop/0.1 (Statistics Canada demographic chart)"},
     )
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            dir=data_dir,
-            prefix=f".{table_id}-",
-            suffix=".zip.tmp",
-            delete=False,
-        ) as tmp_file:
-            tmp_path = Path(tmp_file.name)
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                tmp_file.write(resp.read())
-        if tmp_path.stat().st_size == 0 or not zipfile.is_zipfile(tmp_path):
-            raise ValueError(
-                f"Downloaded file from {url} is not a valid ZIP archive."
-            )
-        tmp_path.replace(zip_path)
-    except Exception:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        raise
-    return zip_path
+    last_exc: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=data_dir,
+                prefix=f".{table_id}-",
+                suffix=".zip.tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = Path(tmp_file.name)
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    shutil.copyfileobj(resp, tmp_file)
+            if tmp_path.stat().st_size == 0 or not zipfile.is_zipfile(tmp_path):
+                raise ValueError(
+                    f"Downloaded file from {url} is not a valid ZIP archive."
+                )
+            tmp_path.replace(zip_path)
+            return zip_path
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            last_exc = exc
+            if attempt < max_retries and retry_backoff_s > 0:
+                time.sleep(retry_backoff_s * (2 ** (attempt - 1)))
+        except Exception:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            raise
+
+    assert last_exc is not None
+    raise last_exc
 
 
 def _read_statcan_csv(
@@ -162,8 +184,9 @@ def _read_statcan_csv(
                         f"(found members: {names}). Re-run with --refresh."
                     )
                 csv_name = candidates[0]
-            with zf.open(csv_name) as raw:
-                text_stream = io.TextIOWrapper(raw, encoding="utf-8-sig", newline="")
+            with zf.open(csv_name) as raw, io.TextIOWrapper(
+                raw, encoding="utf-8-sig", newline=""
+            ) as text_stream:
                 df = pd.read_csv(
                     text_stream,
                     dtype={"REF_DATE": "string", "GEO": "string"},
@@ -192,11 +215,11 @@ def _read_statcan_csv(
 
 
 def _match_july_population(pop_df: pd.DataFrame, year: int) -> pd.Series:
-    """Extract July 1 population by GEO for a given year (handles YYYY-07-01 or YYYY-07)."""
+    """Extract July 1 population by GEO for a given year (matches YYYY-07-01 or YYYY-07)."""
     ref = pop_df["REF_DATE"].astype(str)
     mask = ref == f"{year:04d}-07-01"
     if not mask.any():
-        mask = ref.str.startswith(f"{year:04d}-07")
+        mask = ref == f"{year:04d}-07"
     subset = pop_df.loc[mask, ["GEO", "VALUE"]].copy()
     subset["VALUE"] = pd.to_numeric(subset["VALUE"], errors="coerce")
     subset = subset.dropna(subset=["VALUE"])
@@ -338,27 +361,17 @@ def _extract_geo_record(
     return rec
 
 
-def load_demographic_balance(
-    period: str = "2025/2026",
-    data_dir: Path | str = Path("data"),
+def _build_demographic_balance_from_frames(
+    period: str,
+    comp_df: pd.DataFrame,
+    pop_df: pd.DataFrame,
+    churn_df: pd.DataFrame | None = None,
     include_territories: bool = False,
     include_gross_churn: bool = False,
-    refresh: bool = False,
 ) -> DemographicDataset:
-    """Load, reconcile, and rank Canadian demographic balance data for a period."""
+    """Reconcile and rank demographic balance from already-loaded StatCan DataFrames."""
     start_year, end_year = parse_period(period)
     period = f"{start_year:04d}/{end_year:04d}"
-    data_path = Path(data_dir)
-
-    zip_comp = ensure_dataset("17100008", data_path, refresh=refresh)
-    zip_pop = ensure_dataset("17100009", data_path, refresh=refresh)
-
-    comp_df = _read_statcan_csv(
-        zip_comp,
-        "17100008",
-        ("REF_DATE", "GEO", "Components of population growth", "VALUE"),
-    )
-    pop_df = _read_statcan_csv(zip_pop, "17100009", ("REF_DATE", "GEO", "VALUE"))
 
     available_periods = sorted(comp_df["REF_DATE"].dropna().unique().tolist())
     if not available_periods:
@@ -396,12 +409,8 @@ def load_demographic_balance(
 
     churn_pivot: pd.DataFrame | None = None
     if include_gross_churn:
-        zip_churn = ensure_dataset("17100021", data_path, refresh=refresh)
-        churn_df = _read_statcan_csv(
-            zip_churn,
-            "17100021",
-            ("REF_DATE", "GEO", "Interprovincial migrants", "VALUE"),
-        )
+        if churn_df is None:
+            raise ValueError("churn_df is required when include_gross_churn=True.")
         churn_period = churn_df.loc[churn_df["REF_DATE"] == period].copy()
         if churn_period.empty:
             raise ValueError(
@@ -518,4 +527,44 @@ def load_demographic_balance(
         include_gross_churn=include_gross_churn,
         df=df,
         canada_summary=canada_summary,
+    )
+
+
+def load_demographic_balance(
+    period: str = "2025/2026",
+    data_dir: Path | str = Path("data"),
+    include_territories: bool = False,
+    include_gross_churn: bool = False,
+    refresh: bool = False,
+) -> DemographicDataset:
+    """Load, reconcile, and rank Canadian demographic balance data for a period."""
+    parse_period(period)
+    data_path = Path(data_dir)
+
+    zip_comp = ensure_dataset("17100008", data_path, refresh=refresh)
+    zip_pop = ensure_dataset("17100009", data_path, refresh=refresh)
+
+    comp_df = _read_statcan_csv(
+        zip_comp,
+        "17100008",
+        ("REF_DATE", "GEO", "Components of population growth", "VALUE"),
+    )
+    pop_df = _read_statcan_csv(zip_pop, "17100009", ("REF_DATE", "GEO", "VALUE"))
+
+    churn_df: pd.DataFrame | None = None
+    if include_gross_churn:
+        zip_churn = ensure_dataset("17100021", data_path, refresh=refresh)
+        churn_df = _read_statcan_csv(
+            zip_churn,
+            "17100021",
+            ("REF_DATE", "GEO", "Interprovincial migrants", "VALUE"),
+        )
+
+    return _build_demographic_balance_from_frames(
+        period=period,
+        comp_df=comp_df,
+        pop_df=pop_df,
+        churn_df=churn_df,
+        include_territories=include_territories,
+        include_gross_churn=include_gross_churn,
     )

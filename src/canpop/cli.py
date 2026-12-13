@@ -164,8 +164,11 @@ def main(argv: list[str] | None = None) -> int:
             include_gross_churn=args.gross_churn,
             refresh=args.refresh,
         )
-    except (ValueError, OSError, urllib.error.URLError) as exc:
+    except ValueError as exc:
         parser.error(str(exc))
+    except (OSError, urllib.error.URLError) as exc:
+        print(f"canpop: error: {exc}", file=sys.stderr)
+        return 1
 
     print_reconciliation_table(dataset)
 
@@ -176,8 +179,11 @@ def main(argv: list[str] | None = None) -> int:
         saved = render_demographic_chart(
             dataset, output_path=output_path, dpi=args.dpi
         )
-    except (ValueError, OSError) as exc:
+    except ValueError as exc:
         parser.error(str(exc))
+    except OSError as exc:
+        print(f"canpop: error: {exc}", file=sys.stderr)
+        return 1
     print(f"\nSaved chart ({args.dpi} DPI): {saved.resolve()}")
     return 0
 

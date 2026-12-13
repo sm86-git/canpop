@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -22,7 +23,10 @@ SGC_BRACKET_RE = re.compile(r"\s*\[\d+\]$")
 def _round_or_none(val: object, digits: int = 2) -> float | None:
     if val is None or pd.isna(val):
         return None
-    return round(float(val), digits)
+    f = float(val)
+    if math.isnan(f) or math.isinf(f):
+        return None
+    return round(f, digits)
 
 
 def load_age_structure(
@@ -51,6 +55,8 @@ def load_age_structure(
     sub["year"] = pd.to_numeric(sub["REF_DATE"], errors="coerce")
     sub["VALUE"] = pd.to_numeric(sub["VALUE"], errors="coerce")
     sub = sub.dropna(subset=["year", "VALUE"])
+    if sub.empty:
+        raise ValueError("Table 17-10-0005-01 returned no matching age-structure rows.")
     sub["year"] = sub["year"].astype(int)
 
     piv = sub.pivot_table(
@@ -59,6 +65,12 @@ def load_age_structure(
         values="VALUE",
         aggfunc="first",
     ).reset_index()
+
+    missing_age_cols = [c for c in needed_ages if c not in piv.columns]
+    if missing_age_cols:
+        raise ValueError(
+            f"Table 17-10-0005-01 missing expected age group(s): {', '.join(missing_age_cols)}."
+        )
 
     piv = piv.loc[piv["All ages"].notna() & (piv["All ages"] > 0)].copy()
     piv["share_0_14"] = piv["0 to 14 years"] / piv["All ages"] * 100.0
@@ -91,6 +103,8 @@ def load_fertility_rate(
     sub["year"] = pd.to_numeric(sub["REF_DATE"], errors="coerce")
     sub["tfr"] = pd.to_numeric(sub["VALUE"], errors="coerce")
     sub = sub.dropna(subset=["year", "tfr"])
+    if sub.empty:
+        raise ValueError("Table 13-10-0418-01 returned no Total Fertility Rate rows.")
     sub["year"] = sub["year"].astype(int)
     return sub[["year", "geo", "tfr"]].sort_values(["year", "geo"]).reset_index(drop=True)
 
@@ -117,6 +131,8 @@ def load_crime_severity(
     sub["year"] = pd.to_numeric(sub["REF_DATE"], errors="coerce")
     sub["VALUE"] = pd.to_numeric(sub["VALUE"], errors="coerce")
     sub = sub.dropna(subset=["year", "VALUE"])
+    if sub.empty:
+        raise ValueError("Table 35-10-0026-01 returned no Crime Severity Index rows.")
     sub["year"] = sub["year"].astype(int)
 
     piv = sub.pivot_table(
@@ -125,6 +141,11 @@ def load_crime_severity(
         values="VALUE",
         aggfunc="first",
     ).reset_index()
+    for stat_col in needed_stats:
+        if stat_col not in piv.columns:
+            raise ValueError(
+                f"Table 35-10-0026-01 missing expected statistic: {stat_col!r}."
+            )
     piv = piv.rename(
         columns={
             "Crime severity index": "csi",
@@ -158,6 +179,8 @@ def load_health_access(
     sub["year"] = pd.to_numeric(sub["REF_DATE"], errors="coerce")
     sub["with_provider_pct"] = pd.to_numeric(sub["VALUE"], errors="coerce")
     sub = sub.dropna(subset=["year", "with_provider_pct"])
+    if sub.empty:
+        raise ValueError("Table 13-10-0905-01 returned no regular-healthcare-provider rows.")
     sub["year"] = sub["year"].astype(int)
     sub["without_provider_pct"] = 100.0 - sub["with_provider_pct"]
     return sub[["year", "geo", "with_provider_pct", "without_provider_pct"]].sort_values(

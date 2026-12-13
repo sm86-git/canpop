@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -15,12 +17,16 @@ from canpop.data import (
 )
 
 VALID_GEOS = set(PROVINCES) | set(TERRITORIES) | {TERRITORY_COMBINED, "Canada"}
+JULY_DATE_RE = re.compile(r"^\d{4}-07(?:-01)?$")
 
 
 def _round_or_none(val: object, digits: int = 2) -> float | None:
     if val is None or pd.isna(val):
         return None
-    return round(float(val), digits)
+    f = float(val)
+    if math.isnan(f) or math.isinf(f):
+        return None
+    return round(f, digits)
 
 
 def load_housing_starts_by_period(
@@ -50,6 +56,10 @@ def load_housing_starts_by_period(
     ].copy()
     sub["VALUE"] = pd.to_numeric(sub["VALUE"], errors="coerce")
     sub = sub.dropna(subset=["VALUE"])
+    if sub.empty:
+        raise ValueError(
+            "Table 34-10-0135-01 returned no unadjusted total housing starts rows."
+        )
 
     # Validate scalar factor strictly
     scale_map = {"thousands": 1000.0, "units": 1.0}
@@ -98,6 +108,10 @@ def load_cpi_yoy(
     sub["year"] = pd.to_numeric(sub["REF_DATE"], errors="coerce")
     sub["VALUE"] = pd.to_numeric(sub["VALUE"], errors="coerce")
     sub = sub.dropna(subset=["year", "VALUE"])
+    if sub.empty:
+        raise ValueError(
+            "Table 18-10-0005-01 returned no All-items or Shelter CPI rows."
+        )
     sub["year"] = sub["year"].astype(int)
 
     piv = (
@@ -111,12 +125,18 @@ def load_cpi_yoy(
         .reset_index()
     )
     year_gap = piv.groupby("GEO")["year"].diff()
-    piv["all_items_yoy"] = (piv.groupby("GEO")["All-items"].pct_change() * 100.0).where(
-        year_gap == 1
-    )
-    piv["shelter_yoy"] = (piv.groupby("GEO")["Shelter"].pct_change() * 100.0).where(
-        year_gap == 1
-    )
+    if "All-items" in piv.columns:
+        piv["all_items_yoy"] = (
+            piv.groupby("GEO")["All-items"].pct_change() * 100.0
+        ).where(year_gap == 1)
+    else:
+        piv["all_items_yoy"] = float("nan")
+    if "Shelter" in piv.columns:
+        piv["shelter_yoy"] = (
+            piv.groupby("GEO")["Shelter"].pct_change() * 100.0
+        ).where(year_gap == 1)
+    else:
+        piv["shelter_yoy"] = float("nan")
     piv = piv.rename(columns={"GEO": "geo"})
     return piv[["year", "geo", "all_items_yoy", "shelter_yoy"]].dropna(
         subset=["all_items_yoy", "shelter_yoy"], how="all"
@@ -126,6 +146,7 @@ def load_cpi_yoy(
 def load_real_gdp_per_capita(
     data_dir: Path | str = Path("data"),
     refresh: bool = False,
+    refresh_pop: bool | None = None,
 ) -> pd.DataFrame:
     """Compute Chained (2017) real GDP per capita & YoY growth (36100222 / 17100009)."""
     zip_gdp = ensure_dataset("36100222", Path(data_dir), refresh=refresh)
@@ -142,6 +163,10 @@ def load_real_gdp_per_capita(
     sub["year"] = pd.to_numeric(sub["REF_DATE"], errors="coerce")
     sub["VALUE"] = pd.to_numeric(sub["VALUE"], errors="coerce")
     sub = sub.dropna(subset=["year", "VALUE"])
+    if sub.empty:
+        raise ValueError(
+            "Table 36-10-0222-01 returned no Chained (2017) dollars GDP rows."
+        )
     sub["year"] = sub["year"].astype(int)
 
     mult = sub["SCALAR_FACTOR"].astype(str).str.lower().map(
@@ -152,16 +177,21 @@ def load_real_gdp_per_capita(
         raise ValueError(f"Unexpected SCALAR_FACTOR in 36100222: {bad}")
     sub["gdp_dollars"] = sub["VALUE"] * mult
 
-    # Join with July 1 population from 17100009
-    zip_pop = ensure_dataset("17100009", Path(data_dir), refresh=refresh)
+    # Join with July 1 population from 17100009 (exact YYYY-07 or YYYY-07-01 match)
+    should_refresh_pop = refresh if refresh_pop is None else refresh_pop
+    zip_pop = ensure_dataset("17100009", Path(data_dir), refresh=should_refresh_pop)
     pop_df = _read_statcan_csv(zip_pop, "17100009", ("REF_DATE", "GEO", "VALUE"))
     pop_jul = pop_df.loc[
-        pop_df["REF_DATE"].astype(str).str.contains("-07", regex=False)
+        pop_df["REF_DATE"].astype(str).str.match(JULY_DATE_RE)
         & pop_df["GEO"].isin(VALID_GEOS)
     ].copy()
     pop_jul["year"] = pop_jul["REF_DATE"].astype(str).str.slice(0, 4).astype(int)
     pop_jul["pop"] = pd.to_numeric(pop_jul["VALUE"], errors="coerce")
     pop_jul = pop_jul.dropna(subset=["pop"])
+    if pop_jul.duplicated(subset=["year", "GEO"]).any():
+        raise ValueError(
+            "Duplicate July (year, GEO) rows detected in Table 17-10-0009-01."
+        )
 
     merged = sub[["year", "GEO", "gdp_dollars"]].merge(
         pop_jul[["year", "GEO", "pop"]], on=["year", "GEO"], how="inner"
@@ -232,11 +262,14 @@ def export_economy_payload(
     data_dir: Path | str = Path("data"),
     refresh: bool = False,
     min_year: int = 1971,
+    refresh_pop: bool | None = None,
 ) -> dict[str, object]:
     """Build compact static JSON payload for Tab 3 (Housing, CPI, Real GDP/capita, Income)."""
     housing_df = load_housing_starts_by_period(data_dir=data_dir, refresh=refresh)
     cpi_df = load_cpi_yoy(data_dir=data_dir, refresh=refresh)
-    gdp_df = load_real_gdp_per_capita(data_dir=data_dir, refresh=refresh)
+    gdp_df = load_real_gdp_per_capita(
+        data_dir=data_dir, refresh=refresh, refresh_pop=refresh_pop
+    )
     income_df, income_uom = load_median_after_tax_income(
         data_dir=data_dir, refresh=refresh
     )
