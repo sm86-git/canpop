@@ -20,6 +20,7 @@ from canpop.datasets.economy import (
     load_real_gdp_per_capita,
 )
 from canpop.datasets.migration import (
+    _validate_corridors,
     export_migration_payload,
     load_npr_by_permit,
     load_origin_destination_all,
@@ -263,32 +264,46 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
     # Renamed NPR permit category raises ValueError (no silent zero-fill)
     _zip_csv(
         "17100121",
-        "REF_DATE,GEO,Non-permanent resident types,VALUE\n"
-        "2026-07-01,Alberta,\"Total, non-permanent residents\",1000\n"
-        "2026-07-01,Alberta,Work permit holders only,500\n"
-        "2026-07-01,Alberta,Work and study permit holders,100\n"
-        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",200\n"
-        "2026-07-01,Alberta,Other,200\n",
+        "REF_DATE,GEO,Non-permanent resident types,SCALAR_FACTOR,VALUE\n"
+        "2026-07-01,Alberta,\"Total, non-permanent residents\",units,1000\n"
+        "2026-07-01,Alberta,Work permit holders only,units,500\n"
+        "2026-07-01,Alberta,Work and study permit holders,units,100\n"
+        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",units,200\n"
+        "2026-07-01,Alberta,Other,units,200\n",
     )
     with pytest.raises(ValueError, match="missing expected NPR permit category"):
+        load_npr_by_permit(data_dir=tmp_path, require_all_provinces=False)
+
+    # Unexpected SCALAR_FACTOR in NPR raises ValueError (no 1000x silent undercount)
+    _zip_csv(
+        "17100121",
+        "REF_DATE,GEO,Non-permanent resident types,SCALAR_FACTOR,VALUE\n"
+        "2026-07-01,Alberta,\"Total, non-permanent residents\",thousands,100\n"
+        "2026-07-01,Alberta,Work permit holders only,thousands,50\n"
+        "2026-07-01,Alberta,Study permit holders only,thousands,20\n"
+        "2026-07-01,Alberta,Work and study permit holders,thousands,10\n"
+        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",thousands,15\n"
+        "2026-07-01,Alberta,Other,thousands,5\n",
+    )
+    with pytest.raises(ValueError, match="Unexpected SCALAR_FACTOR"):
         load_npr_by_permit(data_dir=tmp_path, require_all_provinces=False)
 
     # Suppressed NPR cell preserves None (not 0), while mismatched complete sum raises ValueError
     _zip_csv(
         "17100121",
-        "REF_DATE,GEO,Non-permanent resident types,VALUE\n"
-        "2026-07-01,Alberta,\"Total, non-permanent residents\",1000\n"
-        "2026-07-01,Alberta,Work permit holders only,500\n"
-        "2026-07-01,Alberta,Study permit holders only,200\n"
-        "2026-07-01,Alberta,Work and study permit holders,100\n"
-        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",150\n"
-        "2026-07-01,Alberta,Other,50\n"
-        "2026-07-01,Yukon,\"Total, non-permanent residents\",50\n"
-        "2026-07-01,Yukon,Work permit holders only,30\n"
-        "2026-07-01,Yukon,Study permit holders only,..\n"
-        "2026-07-01,Yukon,Work and study permit holders,5\n"
-        "2026-07-01,Yukon,\"Total, asylum claimants, protected persons and related groups\",5\n"
-        "2026-07-01,Yukon,Other,5\n",
+        "REF_DATE,GEO,Non-permanent resident types,SCALAR_FACTOR,VALUE\n"
+        "2026-07-01,Alberta,\"Total, non-permanent residents\",units,1000\n"
+        "2026-07-01,Alberta,Work permit holders only,units,500\n"
+        "2026-07-01,Alberta,Study permit holders only,units,200\n"
+        "2026-07-01,Alberta,Work and study permit holders,units,100\n"
+        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",units,150\n"
+        "2026-07-01,Alberta,Other,units,50\n"
+        "2026-07-01,Yukon,\"Total, non-permanent residents\",units,50\n"
+        "2026-07-01,Yukon,Work permit holders only,units,30\n"
+        "2026-07-01,Yukon,Study permit holders only,units,..\n"
+        "2026-07-01,Yukon,Work and study permit holders,units,5\n"
+        "2026-07-01,Yukon,\"Total, asylum claimants, protected persons and related groups\",units,5\n"
+        "2026-07-01,Yukon,Other,units,5\n",
     )
     npr_sup = load_npr_by_permit(data_dir=tmp_path, require_all_provinces=False)
     yk_study = npr_sup.loc[npr_sup["geo"] == "Yukon", "study_only"].iloc[0]
@@ -296,16 +311,34 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
 
     _zip_csv(
         "17100121",
-        "REF_DATE,GEO,Non-permanent resident types,VALUE\n"
-        "2026-07-01,Alberta,\"Total, non-permanent residents\",1000\n"
-        "2026-07-01,Alberta,Work permit holders only,100\n"
-        "2026-07-01,Alberta,Study permit holders only,100\n"
-        "2026-07-01,Alberta,Work and study permit holders,100\n"
-        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",100\n"
-        "2026-07-01,Alberta,Other,100\n",
+        "REF_DATE,GEO,Non-permanent resident types,SCALAR_FACTOR,VALUE\n"
+        "2026-07-01,Alberta,\"Total, non-permanent residents\",units,1000\n"
+        "2026-07-01,Alberta,Work permit holders only,units,100\n"
+        "2026-07-01,Alberta,Study permit holders only,units,100\n"
+        "2026-07-01,Alberta,Work and study permit holders,units,100\n"
+        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",units,100\n"
+        "2026-07-01,Alberta,Other,units,100\n",
     )
     with pytest.raises(ValueError, match="do not sum to total"):
         load_npr_by_permit(data_dir=tmp_path, require_all_provinces=False)
+
+    # _validate_corridors handles string VALUEs (from unrelated ".." rows) without false mismatch
+    od_sample = pd.DataFrame(
+        [
+            {"period": "2025/2026", "origin": "Alberta", "destination": "Ontario", "migrants": 100},
+            {"period": "2025/2026", "origin": "Ontario", "destination": "Alberta", "migrants": 200},
+        ]
+    )
+    churn_str = pd.DataFrame(
+        [
+            {"REF_DATE": "2025/2026", "GEO": "Canada", "Interprovincial migrants": "In-migrants", "SCALAR_FACTOR": "units", "VALUE": ".."},
+            {"REF_DATE": "2025/2026", "GEO": "Alberta", "Interprovincial migrants": "In-migrants", "SCALAR_FACTOR": "units", "VALUE": "200"},
+            {"REF_DATE": "2025/2026", "GEO": "Alberta", "Interprovincial migrants": "Out-migrants", "SCALAR_FACTOR": "units", "VALUE": "100"},
+            {"REF_DATE": "2025/2026", "GEO": "Ontario", "Interprovincial migrants": "In-migrants", "SCALAR_FACTOR": "units", "VALUE": "100"},
+            {"REF_DATE": "2025/2026", "GEO": "Ontario", "Interprovincial migrants": "Out-migrants", "SCALAR_FACTOR": "units", "VALUE": "200"},
+        ]
+    )
+    _validate_corridors(od_sample, churn_str)
 
     # Duplicate quarterly housing starts row raises ValueError
     _zip_csv(
@@ -320,12 +353,12 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
     # Age shares not summing to 100% raises ValueError
     _zip_csv(
         "17100005",
-        "REF_DATE,GEO,Gender,Age group,VALUE\n"
-        "2025,Alberta,Total - gender,All ages,1000\n"
-        "2025,Alberta,Total - gender,0 to 14 years,100\n"
-        "2025,Alberta,Total - gender,15 to 64 years,500\n"
-        "2025,Alberta,Total - gender,65 years and older,100\n"
-        "2025,Alberta,Total - gender,Median age,38.0\n",
+        "REF_DATE,GEO,Gender,Age group,SCALAR_FACTOR,VALUE\n"
+        "2025,Alberta,Total - gender,All ages,units,1000\n"
+        "2025,Alberta,Total - gender,0 to 14 years,units,100\n"
+        "2025,Alberta,Total - gender,15 to 64 years,units,500\n"
+        "2025,Alberta,Total - gender,65 years and older,units,100\n"
+        "2025,Alberta,Total - gender,Median age,units,38.0\n",
     )
     with pytest.raises(ValueError, match="do not sum to 100%"):
         load_age_structure(data_dir=tmp_path, require_all_provinces=False)
@@ -333,12 +366,12 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
     # Age rows with All ages present but missing age bands must not pass silently
     _zip_csv(
         "17100005",
-        "REF_DATE,GEO,Gender,Age group,VALUE\n"
-        "2025,Alberta,Total - gender,All ages,1000\n"
-        "2025,Alberta,Total - gender,0 to 14 years,..\n"
-        "2025,Alberta,Total - gender,15 to 64 years,..\n"
-        "2025,Alberta,Total - gender,65 years and older,..\n"
-        "2025,Alberta,Total - gender,Median age,..\n",
+        "REF_DATE,GEO,Gender,Age group,SCALAR_FACTOR,VALUE\n"
+        "2025,Alberta,Total - gender,All ages,units,1000\n"
+        "2025,Alberta,Total - gender,0 to 14 years,units,..\n"
+        "2025,Alberta,Total - gender,15 to 64 years,units,..\n"
+        "2025,Alberta,Total - gender,65 years and older,units,..\n"
+        "2025,Alberta,Total - gender,Median age,units,..\n",
     )
     with pytest.raises(ValueError, match="missing expected age group|no rows with complete"):
         load_age_structure(data_dir=tmp_path, require_all_provinces=False)
@@ -346,12 +379,21 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
     # Unexpected UOM in Crime Severity Index raises ValueError
     _zip_csv(
         "35100026",
-        "REF_DATE,GEO,Statistics,UOM,VALUE\n"
-        "2025,Alberta [48],Crime severity index,Rate,80.0\n"
-        "2025,Alberta [48],Violent crime severity index,Rate,90.0\n",
+        "REF_DATE,GEO,Statistics,UOM,SCALAR_FACTOR,VALUE\n"
+        "2025,Alberta [48],Crime severity index,Rate,units,80.0\n"
+        "2025,Alberta [48],Violent crime severity index,Rate,units,90.0\n",
     )
     with pytest.raises(ValueError, match="Unexpected UOM"):
         load_crime_severity(data_dir=tmp_path, require_all_provinces=False)
+
+    # Unexpected UOM in CCHS Healthcare Access raises ValueError (rejects Number rows)
+    _zip_csv(
+        "13100905",
+        "REF_DATE,GEO,Age group,Sex,Indicators,Characteristics,UOM,SCALAR_FACTOR,VALUE\n"
+        "2024,Alberta,\"Total, 18 years and over\",Both sexes,Has a regular healthcare provider,Percent,Number,units,80000\n",
+    )
+    with pytest.raises(ValueError, match="Unexpected UOM"):
+        load_health_access(data_dir=tmp_path, require_all_provinces=False)
 
     # Unexpected SCALAR_FACTOR in Housing Starts raises ValueError
     _zip_csv(
@@ -380,9 +422,9 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
     )
     _zip_csv(
         "17100009",
-        "REF_DATE,GEO,VALUE\n"
-        "2024-07-01,Alberta,4900000\n"
-        "2024-07,Alberta,4900001\n",
+        "REF_DATE,GEO,SCALAR_FACTOR,VALUE\n"
+        "2024-07-01,Alberta,units,4900000\n"
+        "2024-07,Alberta,units,4900001\n",
     )
     with pytest.raises(ValueError, match="Duplicate July"):
         load_real_gdp_per_capita(data_dir=tmp_path)
@@ -390,27 +432,27 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
     # Empty filtered subsets raise descriptive ValueError (never raw KeyError)
     _zip_csv(
         "17100022",
-        'REF_DATE,GEO,"Geography, province of destination",VALUE\n',
+        'REF_DATE,GEO,"Geography, province of destination",SCALAR_FACTOR,VALUE\n',
     )
     _zip_csv(
         "17100121",
-        "REF_DATE,GEO,Non-permanent resident types,VALUE\n",
+        "REF_DATE,GEO,Non-permanent resident types,SCALAR_FACTOR,VALUE\n",
     )
     _zip_csv(
         "17100005",
-        "REF_DATE,GEO,Gender,Age group,VALUE\n",
+        "REF_DATE,GEO,Gender,Age group,SCALAR_FACTOR,VALUE\n",
     )
     _zip_csv(
         "13100418",
-        "REF_DATE,GEO,Characteristics,VALUE\n",
+        "REF_DATE,GEO,Characteristics,SCALAR_FACTOR,VALUE\n",
     )
     _zip_csv(
         "35100026",
-        "REF_DATE,GEO,Statistics,UOM,VALUE\n",
+        "REF_DATE,GEO,Statistics,UOM,SCALAR_FACTOR,VALUE\n",
     )
     _zip_csv(
         "13100905",
-        "REF_DATE,GEO,Age group,Sex,Indicators,Characteristics,VALUE\n",
+        "REF_DATE,GEO,Age group,Sex,Indicators,Characteristics,UOM,SCALAR_FACTOR,VALUE\n",
     )
     for fn in (
         load_origin_destination_all,

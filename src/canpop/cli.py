@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import math
 from pathlib import Path
 import sys
@@ -16,7 +17,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="canpop",
         description=(
-            "Generate a publication-grade Canadian Demographic Balance "
+            "Generate a 250+ DPI Canadian Demographic Balance "
             "diverging stacked bar chart from official Statistics Canada tables."
         ),
     )
@@ -166,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     except ValueError as exc:
         parser.error(str(exc))
-    except (OSError, urllib.error.URLError) as exc:
+    except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
         print(f"canpop: error: {exc}", file=sys.stderr)
         return 1
 

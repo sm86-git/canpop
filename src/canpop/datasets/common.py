@@ -6,7 +6,20 @@ import math
 
 import pandas as pd
 
-from canpop.data import PROVINCES, TERRITORIES, TERRITORY_COMBINED
+from canpop.data import (
+    PROVINCES,
+    TERRITORIES,
+    TERRITORY_COMBINED,
+    assert_scalar_units,
+)
+
+__all__ = [
+    "VALID_GEOS",
+    "assert_latest_provinces_present",
+    "assert_no_duplicates",
+    "assert_scalar_units",
+    "round_or_none",
+]
 
 VALID_GEOS: set[str] = set(PROVINCES) | set(TERRITORIES) | {TERRITORY_COMBINED, "Canada"}
 

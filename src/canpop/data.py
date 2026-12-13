@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import re
 import shutil
@@ -149,7 +150,7 @@ def ensure_dataset(
                 )
             tmp_path.replace(zip_path)
             return zip_path
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
             if tmp_path is not None:
                 tmp_path.unlink(missing_ok=True)
             last_exc = exc
@@ -212,6 +213,19 @@ def _read_statcan_csv(
             f"{', '.join(missing_cols)}."
         )
     return df
+
+
+def assert_scalar_units(df: pd.DataFrame, table_label: str) -> None:
+    """Assert that every non-null SCALAR_FACTOR in df is 'units'."""
+    if df.empty:
+        return
+    if "SCALAR_FACTOR" not in df.columns:
+        raise ValueError(f"Missing SCALAR_FACTOR column in {table_label}.")
+    scalars = df["SCALAR_FACTOR"].dropna().astype(str).str.lower().unique().tolist()
+    if scalars != ["units"]:
+        raise ValueError(
+            f"Unexpected SCALAR_FACTOR in {table_label}: {scalars!r} (expected ['units'])."
+        )
 
 
 def _match_july_population(pop_df: pd.DataFrame, year: int) -> pd.Series:
@@ -384,6 +398,14 @@ def _build_demographic_balance_from_frames(
             f"Available range: {available_periods[0]} to {available_periods[-1]}."
         )
 
+    if "SCALAR_FACTOR" in comp_df.columns:
+        assert_scalar_units(comp_df.loc[comp_df["REF_DATE"] == period], "Table 17-10-0008-01")
+    if "SCALAR_FACTOR" in pop_df.columns:
+        pop_mask = pop_df["REF_DATE"].astype(str).str.startswith(
+            (f"{start_year:04d}-07", f"{end_year:04d}-07")
+        )
+        assert_scalar_units(pop_df.loc[pop_mask], "Table 17-10-0009-01")
+
     pop_start_s = _match_july_population(pop_df, start_year)
     pop_end_s = _match_july_population(pop_df, end_year)
     if pop_start_s.empty or pop_end_s.empty:
@@ -419,6 +441,8 @@ def _build_demographic_balance_from_frames(
             raise ValueError(
                 f"Period {period!r} not found in Table 17-10-0021-01."
             )
+        if "SCALAR_FACTOR" in churn_period.columns:
+            assert_scalar_units(churn_period, "Table 17-10-0021-01")
         if churn_period.duplicated(subset=["GEO", "Interprovincial migrants"]).any():
             raise ValueError(
                 f"Duplicate (GEO, Interprovincial migrants) rows detected for period "
@@ -554,9 +578,11 @@ def load_demographic_balance(
     comp_df = _read_statcan_csv(
         zip_comp,
         "17100008",
-        ("REF_DATE", "GEO", "Components of population growth", "VALUE"),
+        ("REF_DATE", "GEO", "Components of population growth", "SCALAR_FACTOR", "VALUE"),
     )
-    pop_df = _read_statcan_csv(zip_pop, "17100009", ("REF_DATE", "GEO", "VALUE"))
+    pop_df = _read_statcan_csv(
+        zip_pop, "17100009", ("REF_DATE", "GEO", "SCALAR_FACTOR", "VALUE")
+    )
 
     churn_df: pd.DataFrame | None = None
     if include_gross_churn:
@@ -564,7 +590,7 @@ def load_demographic_balance(
         churn_df = _read_statcan_csv(
             zip_churn,
             "17100021",
-            ("REF_DATE", "GEO", "Interprovincial migrants", "VALUE"),
+            ("REF_DATE", "GEO", "Interprovincial migrants", "SCALAR_FACTOR", "VALUE"),
         )
 
     return _build_demographic_balance_from_frames(

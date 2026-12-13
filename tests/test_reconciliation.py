@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import urllib.error
 import zipfile
@@ -178,16 +179,16 @@ def test_partial_provinces_missing_columns_and_duplicate_july_rows(
     _write_zip(
         "17100008-eng.zip",
         "17100008.csv",
-        "REF_DATE,GEO,Components of population growth,VALUE\n"
-        "2025/2026,Alberta,Births,100\n",
+        "REF_DATE,GEO,Components of population growth,SCALAR_FACTOR,VALUE\n"
+        "2025/2026,Alberta,Births,units,100\n",
     )
     _write_zip(
         "17100009-eng.zip",
         "17100009.csv",
-        "REF_DATE,GEO,VALUE\n"
-        "2025-07-01,Alberta,1000\n"
-        "2025-07-01,Alberta,1001\n"
-        "2026-07-01,Alberta,1100\n",
+        "REF_DATE,GEO,SCALAR_FACTOR,VALUE\n"
+        "2025-07-01,Alberta,units,1000\n"
+        "2025-07-01,Alberta,units,1001\n"
+        "2026-07-01,Alberta,units,1100\n",
     )
     with pytest.raises(ValueError, match="Duplicate July 2025 population rows"):
         load_demographic_balance("2025/2026", data_dir=tmp_path)
@@ -196,9 +197,9 @@ def test_partial_provinces_missing_columns_and_duplicate_july_rows(
     _write_zip(
         "17100009-eng.zip",
         "17100009.csv",
-        "REF_DATE,GEO,VALUE\n"
-        "2025-07-01,Alberta,1000\n"
-        "2026-07-01,Alberta,1100\n",
+        "REF_DATE,GEO,SCALAR_FACTOR,VALUE\n"
+        "2025-07-01,Alberta,units,1000\n"
+        "2026-07-01,Alberta,units,1100\n",
     )
     with pytest.raises(ValueError, match="Incomplete provincial data"):
         load_demographic_balance("2025/2026", data_dir=tmp_path)
@@ -269,7 +270,7 @@ def test_corrupt_and_empty_cached_zips_raise_clean_value_error(tmp_path: Path) -
     with zipfile.ZipFile(tmp_path / "17100008-eng.zip", "w") as zf:
         zf.writestr("17100008_MetaData.csv", "col\nval\n")
     with zipfile.ZipFile(tmp_path / "17100009-eng.zip", "w") as zf:
-        zf.writestr("17100009.csv", "REF_DATE,GEO,VALUE\n")
+        zf.writestr("17100009.csv", "REF_DATE,GEO,SCALAR_FACTOR,VALUE\n")
     with pytest.raises(ValueError, match="does not contain a data CSV"):
         load_demographic_balance("2025/2026", data_dir=tmp_path)
 
@@ -277,7 +278,7 @@ def test_corrupt_and_empty_cached_zips_raise_clean_value_error(tmp_path: Path) -
     with zipfile.ZipFile(tmp_path / "17100008-eng.zip", "w") as zf:
         zf.writestr(
             "17100008.csv",
-            "REF_DATE,GEO,Components of population growth,VALUE\n",
+            "REF_DATE,GEO,Components of population growth,SCALAR_FACTOR,VALUE\n",
         )
     with pytest.raises(ValueError, match="contains no REF_DATE rows"):
         load_demographic_balance("2025/2026", data_dir=tmp_path)
@@ -446,13 +447,15 @@ def test_ensure_dataset_download_retry_and_cleanup(tmp_path: Path) -> None:
         calls["n"] += 1
         if calls["n"] == 1:
             raise urllib.error.URLError("transient 503")
+        if calls["n"] == 2:
+            raise http.client.IncompleteRead(b"partial")
         return io.BytesIO(valid_zip_bytes)
 
     with patch("canpop.data.urllib.request.urlopen", side_effect=fake_urlopen):
         path = ensure_dataset(
-            "17100009", tmp_path, refresh=True, max_retries=2, retry_backoff_s=0.0
+            "17100009", tmp_path, refresh=True, max_retries=3, retry_backoff_s=0.0
         )
-    assert path.exists() and calls["n"] == 2
+    assert path.exists() and calls["n"] == 3
     assert not list(tmp_path.glob("*.tmp"))
 
     # Invalid downloaded payload cleans up temp file and raises ValueError
@@ -472,19 +475,19 @@ def test_reconciliation_mismatch_raises_value_error(tmp_path: Path) -> None:
     """Any unexplained discrepancy between Pop_End-Pop_Start and components must raise ValueError."""
     from canpop.data import PROVINCES
 
-    comp_lines = ["REF_DATE,GEO,Components of population growth,VALUE"]
-    pop_lines = ["REF_DATE,GEO,VALUE"]
+    comp_lines = ["REF_DATE,GEO,Components of population growth,SCALAR_FACTOR,VALUE"]
+    pop_lines = ["REF_DATE,GEO,SCALAR_FACTOR,VALUE"]
     for p in PROVINCES:
-        pop_lines.append(f"2025-07-01,{p},1000000")
+        pop_lines.append(f"2025-07-01,{p},units,1000000")
         # Deliberately off by +500 for Alberta
         end_pop = 1001500 if p == "Alberta" else 1001000
-        pop_lines.append(f"2026-07-01,{p},{end_pop}")
-        comp_lines.append(f"2025/2026,{p},Births,2000")
-        comp_lines.append(f"2025/2026,{p},Deaths,1000")
-        comp_lines.append(f"2025/2026,{p},Immigrants,500")
-        comp_lines.append(f"2025/2026,{p},Net emigration,500")
-        comp_lines.append(f"2025/2026,{p},Net non-permanent residents,0")
-        comp_lines.append(f"2025/2026,{p},Net interprovincial migration,0")
+        pop_lines.append(f"2026-07-01,{p},units,{end_pop}")
+        comp_lines.append(f"2025/2026,{p},Births,units,2000")
+        comp_lines.append(f"2025/2026,{p},Deaths,units,1000")
+        comp_lines.append(f"2025/2026,{p},Immigrants,units,500")
+        comp_lines.append(f"2025/2026,{p},Net emigration,units,500")
+        comp_lines.append(f"2025/2026,{p},Net non-permanent residents,units,0")
+        comp_lines.append(f"2025/2026,{p},Net interprovincial migration,units,0")
 
     with zipfile.ZipFile(tmp_path / "17100008-eng.zip", "w") as zf:
         zf.writestr("17100008.csv", "\n".join(comp_lines) + "\n")
@@ -499,26 +502,26 @@ def test_duplicate_component_and_churn_rows_raise_value_error(tmp_path: Path) ->
     """Duplicate (GEO, component) or (GEO, In/Out-migrants) rows must raise ValueError."""
     from canpop.data import PROVINCES
 
-    comp_lines = ["REF_DATE,GEO,Components of population growth,VALUE"]
-    pop_lines = ["REF_DATE,GEO,VALUE"]
-    churn_lines = ["REF_DATE,GEO,Interprovincial migrants,VALUE"]
+    comp_lines = ["REF_DATE,GEO,Components of population growth,SCALAR_FACTOR,VALUE"]
+    pop_lines = ["REF_DATE,GEO,SCALAR_FACTOR,VALUE"]
+    churn_lines = ["REF_DATE,GEO,Interprovincial migrants,SCALAR_FACTOR,VALUE"]
     for p in PROVINCES:
-        pop_lines.append(f"2025-07-01,{p},1000000")
-        pop_lines.append(f"2026-07-01,{p},1001000")
-        comp_lines.append(f"2025/2026,{p},Births,2000")
-        comp_lines.append(f"2025/2026,{p},Deaths,1000")
-        comp_lines.append(f"2025/2026,{p},Immigrants,500")
-        comp_lines.append(f"2025/2026,{p},Net emigration,500")
-        comp_lines.append(f"2025/2026,{p},Net non-permanent residents,0")
-        comp_lines.append(f"2025/2026,{p},Net interprovincial migration,0")
-        churn_lines.append(f"2025/2026,{p},In-migrants,1000")
-        churn_lines.append(f"2025/2026,{p},Out-migrants,1000")
+        pop_lines.append(f"2025-07-01,{p},units,1000000")
+        pop_lines.append(f"2026-07-01,{p},units,1001000")
+        comp_lines.append(f"2025/2026,{p},Births,units,2000")
+        comp_lines.append(f"2025/2026,{p},Deaths,units,1000")
+        comp_lines.append(f"2025/2026,{p},Immigrants,units,500")
+        comp_lines.append(f"2025/2026,{p},Net emigration,units,500")
+        comp_lines.append(f"2025/2026,{p},Net non-permanent residents,units,0")
+        comp_lines.append(f"2025/2026,{p},Net interprovincial migration,units,0")
+        churn_lines.append(f"2025/2026,{p},In-migrants,units,1000")
+        churn_lines.append(f"2025/2026,{p},Out-migrants,units,1000")
 
     with zipfile.ZipFile(tmp_path / "17100009-eng.zip", "w") as zf:
         zf.writestr("17100009.csv", "\n".join(pop_lines) + "\n")
 
     # Conflicting duplicate churn row in 17100021
-    bad_churn = churn_lines + ["2025/2026,Alberta,In-migrants,99999"]
+    bad_churn = churn_lines + ["2025/2026,Alberta,In-migrants,units,99999"]
     with zipfile.ZipFile(tmp_path / "17100008-eng.zip", "w") as zf:
         zf.writestr("17100008.csv", "\n".join(comp_lines) + "\n")
     with zipfile.ZipFile(tmp_path / "17100021-eng.zip", "w") as zf:
@@ -528,7 +531,7 @@ def test_duplicate_component_and_churn_rows_raise_value_error(tmp_path: Path) ->
         load_demographic_balance("2025/2026", data_dir=tmp_path, include_gross_churn=True)
 
     # Conflicting duplicate component row in 17100008
-    bad_comp = comp_lines + ["2025/2026,Alberta,Births,99999"]
+    bad_comp = comp_lines + ["2025/2026,Alberta,Births,units,99999"]
     with zipfile.ZipFile(tmp_path / "17100008-eng.zip", "w") as zf:
         zf.writestr("17100008.csv", "\n".join(bad_comp) + "\n")
     with pytest.raises(ValueError, match="Duplicate.*17-10-0008-01"):

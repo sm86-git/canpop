@@ -16,6 +16,7 @@ from canpop.datasets.common import (
     VALID_GEOS,
     assert_latest_provinces_present,
     assert_no_duplicates,
+    assert_scalar_units,
     round_or_none,
 )
 
@@ -227,7 +228,9 @@ def load_real_gdp_per_capita(
     # Join with July 1 population from 17100009 (exact YYYY-07 or YYYY-07-01 match)
     should_refresh_pop = refresh if refresh_pop is None else refresh_pop
     zip_pop = ensure_dataset("17100009", Path(data_dir), refresh=should_refresh_pop)
-    pop_df = _read_statcan_csv(zip_pop, "17100009", ("REF_DATE", "GEO", "VALUE"))
+    pop_df = _read_statcan_csv(
+        zip_pop, "17100009", ("REF_DATE", "GEO", "SCALAR_FACTOR", "VALUE")
+    )
     pop_jul = pop_df.loc[
         pop_df["REF_DATE"].astype(str).str.match(JULY_DATE_RE)
         & pop_df["GEO"].isin(VALID_GEOS)
@@ -235,6 +238,7 @@ def load_real_gdp_per_capita(
     pop_jul["year"] = pop_jul["REF_DATE"].astype(str).str.slice(0, 4).astype(int)
     pop_jul["pop"] = pd.to_numeric(pop_jul["VALUE"], errors="coerce")
     pop_jul = pop_jul.dropna(subset=["pop"])
+    assert_scalar_units(pop_jul, "Table 17-10-0009-01")
     if pop_jul.duplicated(subset=["year", "GEO"]).any():
         raise ValueError(
             "Duplicate July (year, GEO) rows detected in Table 17-10-0009-01."
@@ -256,7 +260,10 @@ def load_real_gdp_per_capita(
         ["year", "geo", "real_gdp_pc", "real_gdp_pc_yoy", "real_gdp_yoy"]
     ].reset_index(drop=True)
     if require_all_provinces:
-        assert_latest_provinces_present(out, "year", "geo", "Table 36-10-0222-01")
+        latest_complete = out.dropna(subset=["real_gdp_pc_yoy", "real_gdp_yoy"])
+        assert_latest_provinces_present(
+            latest_complete, "year", "geo", "Table 36-10-0222-01"
+        )
     return out
 
 

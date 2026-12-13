@@ -15,6 +15,7 @@ from canpop.datasets.common import (
     VALID_GEOS,
     assert_latest_provinces_present,
     assert_no_duplicates,
+    assert_scalar_units,
     round_or_none,
 )
 
@@ -31,7 +32,7 @@ def load_age_structure(
     df = _read_statcan_csv(
         zip_path,
         "17100005",
-        ("REF_DATE", "GEO", "Gender", "Age group", "VALUE"),
+        ("REF_DATE", "GEO", "Gender", "Age group", "SCALAR_FACTOR", "VALUE"),
     )
     needed_ages = [
         "All ages",
@@ -50,6 +51,7 @@ def load_age_structure(
     sub = sub.dropna(subset=["year", "VALUE"])
     if sub.empty:
         raise ValueError("Table 17-10-0005-01 returned no matching age-structure rows.")
+    assert_scalar_units(sub, "Table 17-10-0005-01")
     sub["year"] = sub["year"].astype(int)
     assert_no_duplicates(sub, ["year", "GEO", "Age group"], "Table 17-10-0005-01")
 
@@ -106,7 +108,7 @@ def load_fertility_rate(
     df = _read_statcan_csv(
         zip_path,
         "13100418",
-        ("REF_DATE", "GEO", "Characteristics", "VALUE"),
+        ("REF_DATE", "GEO", "Characteristics", "SCALAR_FACTOR", "VALUE"),
     )
     sub = df.loc[df["Characteristics"] == "Total fertility rate per female"].copy()
     sub["geo"] = (
@@ -120,6 +122,7 @@ def load_fertility_rate(
     sub = sub.dropna(subset=["year", "tfr"])
     if sub.empty:
         raise ValueError("Table 13-10-0418-01 returned no Total Fertility Rate rows.")
+    assert_scalar_units(sub, "Table 13-10-0418-01")
     sub["year"] = sub["year"].astype(int)
     assert_no_duplicates(sub, ["year", "geo"], "Table 13-10-0418-01")
     out = sub[["year", "geo", "tfr"]].sort_values(["year", "geo"]).reset_index(drop=True)
@@ -138,7 +141,7 @@ def load_crime_severity(
     df = _read_statcan_csv(
         zip_path,
         "35100026",
-        ("REF_DATE", "GEO", "Statistics", "UOM", "VALUE"),
+        ("REF_DATE", "GEO", "Statistics", "UOM", "SCALAR_FACTOR", "VALUE"),
     )
     needed_stats = ["Crime severity index", "Violent crime severity index"]
     sub = df.loc[df["Statistics"].isin(needed_stats)].copy()
@@ -153,6 +156,7 @@ def load_crime_severity(
     sub = sub.dropna(subset=["year", "VALUE"])
     if sub.empty:
         raise ValueError("Table 35-10-0026-01 returned no Crime Severity Index rows.")
+    assert_scalar_units(sub, "Table 35-10-0026-01")
     uoms = sub["UOM"].dropna().astype(str).unique().tolist()
     if uoms != ["Index"]:
         raise ValueError(f"Unexpected UOM in Table 35-10-0026-01: {uoms!r} (expected ['Index']).")
@@ -177,7 +181,10 @@ def load_crime_severity(
     )
     out = piv[["year", "geo", "csi", "violent_csi"]].sort_values(["year", "geo"]).reset_index(drop=True)
     if require_all_provinces:
-        assert_latest_provinces_present(out, "year", "geo", "Table 35-10-0026-01")
+        latest_complete = out.dropna(subset=["csi", "violent_csi"])
+        assert_latest_provinces_present(
+            latest_complete, "year", "geo", "Table 35-10-0026-01"
+        )
     return out
 
 
@@ -191,7 +198,17 @@ def load_health_access(
     df = _read_statcan_csv(
         zip_path,
         "13100905",
-        ("REF_DATE", "GEO", "Age group", "Sex", "Indicators", "Characteristics", "VALUE"),
+        (
+            "REF_DATE",
+            "GEO",
+            "Age group",
+            "Sex",
+            "Indicators",
+            "Characteristics",
+            "UOM",
+            "SCALAR_FACTOR",
+            "VALUE",
+        ),
     )
     wanted_chars = [
         "Percent",
@@ -213,6 +230,12 @@ def load_health_access(
     sub = sub.dropna(subset=["year", "VALUE"])
     if sub.empty:
         raise ValueError("Table 13-10-0905-01 returned no regular-healthcare-provider rows.")
+    assert_scalar_units(sub, "Table 13-10-0905-01")
+    uoms = sub["UOM"].dropna().astype(str).unique().tolist()
+    if uoms != ["Percent"]:
+        raise ValueError(
+            f"Unexpected UOM in Table 13-10-0905-01: {uoms!r} (expected ['Percent'])."
+        )
     sub["year"] = sub["year"].astype(int)
     assert_no_duplicates(sub, ["year", "geo", "Characteristics"], "Table 13-10-0905-01")
 

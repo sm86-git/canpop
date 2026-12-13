@@ -18,6 +18,7 @@ from canpop.data import (
 from canpop.datasets.common import (
     assert_latest_provinces_present,
     assert_no_duplicates,
+    assert_scalar_units,
 )
 
 ALL_JURISDICTIONS = set(PROVINCES) | set(TERRITORIES) | {TERRITORY_COMBINED}
@@ -47,7 +48,7 @@ def load_origin_destination_all(
     df = _read_statcan_csv(
         zip_path,
         "17100022",
-        ("REF_DATE", "GEO", "Geography, province of destination", "VALUE"),
+        ("REF_DATE", "GEO", "Geography, province of destination", "SCALAR_FACTOR", "VALUE"),
     )
     out = pd.DataFrame(
         {
@@ -58,6 +59,7 @@ def load_origin_destination_all(
             "destination": df["Geography, province of destination"]
             .astype(str)
             .str.replace(", province of destination", "", regex=False),
+            "SCALAR_FACTOR": df["SCALAR_FACTOR"],
             "migrants": pd.to_numeric(df["VALUE"], errors="coerce"),
         }
     )
@@ -72,6 +74,8 @@ def load_origin_destination_all(
         raise ValueError(
             "Table 17-10-0022-01 returned no bilateral interprovincial migration rows."
         )
+    assert_scalar_units(out, "Table 17-10-0022-01")
+    out = out.drop(columns=["SCALAR_FACTOR"])
     assert_no_duplicates(out, ["period", "origin", "destination"], "Table 17-10-0022-01")
     if require_all_provinces:
         assert_latest_provinces_present(out, "period", "origin", "Table 17-10-0022-01")
@@ -89,7 +93,7 @@ def load_npr_by_permit(
     df = _read_statcan_csv(
         zip_path,
         "17100121",
-        ("REF_DATE", "GEO", "Non-permanent resident types", "VALUE"),
+        ("REF_DATE", "GEO", "Non-permanent resident types", "SCALAR_FACTOR", "VALUE"),
     )
     df = df.copy()
     df["VALUE"] = pd.to_numeric(df["VALUE"], errors="coerce")
@@ -104,6 +108,7 @@ def load_npr_by_permit(
         raise ValueError(
             "Table 17-10-0121-01 returned no non-permanent resident permit rows."
         )
+    assert_scalar_units(sub.dropna(subset=["VALUE"]), "Table 17-10-0121-01")
     assert_no_duplicates(
         sub, ["REF_DATE", "GEO", "Non-permanent resident types"], "Table 17-10-0121-01"
     )
@@ -156,16 +161,29 @@ def load_npr_by_permit(
 
     result = pd.DataFrame(records).sort_values(["geo", "ref_date"]).reset_index(drop=True)
     if require_all_provinces:
-        assert_latest_provinces_present(result, "ref_date", "geo", "Table 17-10-0121-01")
+        cat_keys = [dst_key for _, dst_key, _ in NPR_PERMIT_CATEGORIES]
+        complete_rows = result.dropna(subset=cat_keys)
+        assert_latest_provinces_present(
+            complete_rows, "ref_date", "geo", "Table 17-10-0121-01"
+        )
     return result
 
 
 def _validate_corridors(od: pd.DataFrame, churn: pd.DataFrame) -> None:
     """Check directed cells (including zeros) and both margins before compression."""
-    reference = churn.loc[
+    sub = churn.loc[
         churn["GEO"].isin(ALL_JURISDICTIONS)
         & churn["Interprovincial migrants"].isin(["In-migrants", "Out-migrants"])
-    ].pivot(index=["REF_DATE", "GEO"], columns="Interprovincial migrants", values="VALUE")
+    ].copy()
+    sub["VALUE"] = pd.to_numeric(sub["VALUE"], errors="coerce")
+    if "SCALAR_FACTOR" in sub.columns:
+        assert_scalar_units(sub.dropna(subset=["VALUE"]), "Table 17-10-0021-01")
+    assert_no_duplicates(
+        sub, ["REF_DATE", "GEO", "Interprovincial migrants"], "Table 17-10-0021-01"
+    )
+    reference = sub.pivot(
+        index=["REF_DATE", "GEO"], columns="Interprovincial migrants", values="VALUE"
+    )
     reference = reference.dropna(how="all")
     table = "Table 17-10-0022-01"
     missing_periods = set(reference.index.get_level_values(0)) ^ set(od["period"])
@@ -180,7 +198,7 @@ def _validate_corridors(od: pd.DataFrame, churn: pd.DataFrame) -> None:
         for axis, field in (("destination", "In-migrants"), ("origin", "Out-migrants")):
             totals = group.groupby(axis)["migrants"].sum()
             for geo, value in expected[field].items():
-                if pd.isna(value) or totals[geo] != value:
+                if pd.isna(value) or int(totals[geo]) != int(round(float(value))):
                     raise ValueError(
                         f"{table} {field} mismatch for {geo} in {period}: "
                         f"{totals[geo]} vs {value} in 17-10-0021-01"
@@ -199,7 +217,7 @@ def export_migration_payload(
         churn_df = _read_statcan_csv(
             ensure_dataset("17100021", Path(data_dir), refresh=refresh),
             "17100021",
-            ("REF_DATE", "GEO", "Interprovincial migrants", "VALUE"),
+            ("REF_DATE", "GEO", "Interprovincial migrants", "SCALAR_FACTOR", "VALUE"),
         )
     _validate_corridors(od_df, churn_df)
     npr_df = load_npr_by_permit(data_dir=data_dir, refresh=refresh)

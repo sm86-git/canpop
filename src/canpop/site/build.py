@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from functools import partial
 import gzip
 import hashlib
+import http.client
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -91,11 +92,15 @@ def _load_core_frames(
     comp_df = _read_statcan_csv(
         zip_comp,
         "17100008",
-        ("REF_DATE", "GEO", "Components of population growth", "VALUE"),
+        ("REF_DATE", "GEO", "Components of population growth", "SCALAR_FACTOR", "VALUE"),
     )
-    pop_df = _read_statcan_csv(zip_pop, "17100009", ("REF_DATE", "GEO", "VALUE"))
+    pop_df = _read_statcan_csv(
+        zip_pop, "17100009", ("REF_DATE", "GEO", "SCALAR_FACTOR", "VALUE")
+    )
     churn_df = _read_statcan_csv(
-        zip_churn, "17100021", ("REF_DATE", "GEO", "Interprovincial migrants", "VALUE")
+        zip_churn,
+        "17100021",
+        ("REF_DATE", "GEO", "Interprovincial migrants", "SCALAR_FACTOR", "VALUE"),
     )
     return comp_df, pop_df, churn_df
 
@@ -103,16 +108,19 @@ def _load_core_frames(
 def _available_periods_from_frames(
     comp_df: pd.DataFrame, pop_df: pd.DataFrame, churn_df: pd.DataFrame
 ) -> list[str]:
-    """Compute periods present across all three core tables (08 ∩ 09 ∩ 21)."""
+    """Compute periods with numeric observations across all three core tables (08 ∩ 09 ∩ 21)."""
+    pop_valid = pop_df.loc[pd.to_numeric(pop_df["VALUE"], errors="coerce").notna()]
     pop_jul_years: set[int] = set()
-    for d in pop_df["REF_DATE"].dropna().unique():
+    for d in pop_valid["REF_DATE"].dropna().unique():
         m = JULY_DATE_RE.match(str(d))
         if m:
             pop_jul_years.add(int(m.group(1)))
 
-    churn_periods = {str(p) for p in churn_df["REF_DATE"].dropna().unique()}
+    churn_valid = churn_df.loc[pd.to_numeric(churn_df["VALUE"], errors="coerce").notna()]
+    churn_periods = {str(p) for p in churn_valid["REF_DATE"].dropna().unique()}
+    comp_valid = comp_df.loc[pd.to_numeric(comp_df["VALUE"], errors="coerce").notna()]
     valid: list[str] = []
-    for p in sorted(comp_df["REF_DATE"].dropna().unique().tolist()):
+    for p in sorted(comp_valid["REF_DATE"].dropna().unique().tolist()):
         s = str(p)
         try:
             y0, y1 = parse_period(s)
@@ -333,7 +341,12 @@ def _build_bundle(
         raise FileNotFoundError(
             f"Static frontend assets directory missing at {STATIC_SRC_DIR}."
         )
-    shutil.copytree(STATIC_SRC_DIR, out_path, dirs_exist_ok=True)
+    shutil.copytree(
+        STATIC_SRC_DIR,
+        out_path,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns(".DS_Store"),
+    )
 
     # Inject optional Cloudflare Web Analytics beacon only when token is explicitly provided
     token = (cf_analytics_token or "").strip()
@@ -542,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     except ValueError as exc:
         parser.error(str(exc))
-    except (OSError, urllib.error.URLError) as exc:
+    except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
         print(f"canpop-build-site: error: {exc}", file=sys.stderr)
         return 1
 
