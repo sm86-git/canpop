@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from pathlib import Path
 
@@ -10,28 +9,23 @@ import pandas as pd
 
 from canpop.data import (
     PROVINCES,
-    TERRITORIES,
-    TERRITORY_COMBINED,
     _read_statcan_csv,
     ensure_dataset,
 )
+from canpop.datasets.common import (
+    VALID_GEOS,
+    assert_latest_provinces_present,
+    assert_no_duplicates,
+    round_or_none,
+)
 
-VALID_GEOS = set(PROVINCES) | set(TERRITORIES) | {TERRITORY_COMBINED, "Canada"}
 JULY_DATE_RE = re.compile(r"^\d{4}-07(?:-01)?$")
-
-
-def _round_or_none(val: object, digits: int = 2) -> float | None:
-    if val is None or pd.isna(val):
-        return None
-    f = float(val)
-    if math.isnan(f) or math.isinf(f):
-        return None
-    return round(f, digits)
 
 
 def load_housing_starts_by_period(
     data_dir: Path | str = Path("data"),
     refresh: bool = False,
+    require_all_provinces: bool = True,
 ) -> pd.DataFrame:
     """Sum quarterly unadjusted housing starts (34100135) onto exact July–June periods (Q3+Q4+Q1+Q2)."""
     zip_path = ensure_dataset("34100135", Path(data_dir), refresh=refresh)
@@ -69,6 +63,8 @@ def load_housing_starts_by_period(
         raise ValueError(f"Unexpected SCALAR_FACTOR in 34100135: {bad}")
     sub["units"] = (sub["VALUE"] * scale).round().astype("int64")
 
+    assert_no_duplicates(sub, ["REF_DATE", "GEO"], "Table 34-10-0135-01")
+
     # Map quarterly YYYY-MM to demographic period Y0/Y1 (Jul 1 Y0 -> Jun 30 Y1)
     # Q3 (Y0-07), Q4 (Y0-10) -> Y0/(Y0+1); Q1 (Y1-01), Q2 (Y1-04) -> (Y1-1)/Y1
     parts = sub["REF_DATE"].astype(str).str.split("-", expand=True)
@@ -87,19 +83,45 @@ def load_housing_starts_by_period(
     agg = agg.loc[agg["quarters"] == 4, ["period", "GEO", "housing_starts"]].rename(
         columns={"GEO": "geo"}
     )
+    if agg.empty:
+        raise ValueError(
+            "Table 34-10-0135-01 returned no complete 4-quarter July–June housing periods."
+        )
+    # Verify Canada total equals sum of the 10 provinces for all modern periods (>= 1971/1972)
+    modern = agg.loc[agg["period"] >= "1971/1972"]
+    prov_counts = (
+        modern.loc[modern["geo"].isin(PROVINCES)].groupby("period")["geo"].nunique()
+    )
+    prov_sums = (
+        modern.loc[modern["geo"].isin(PROVINCES)]
+        .groupby("period")["housing_starts"]
+        .sum()
+    )
+    ca_series = modern.loc[modern["geo"] == "Canada"].set_index("period")["housing_starts"]
+    for period, ca_val in ca_series.items():
+        if prov_counts.get(period, 0) == len(PROVINCES):
+            p_sum = int(prov_sums.loc[period])
+            if int(ca_val) != p_sum:
+                raise ValueError(
+                    f"Table 34-10-0135-01 Canada housing starts ({int(ca_val)}) "
+                    f"!= sum of 10 provinces ({p_sum}) in {period}."
+                )
+    if require_all_provinces:
+        assert_latest_provinces_present(agg, "period", "geo", "Table 34-10-0135-01")
     return agg.sort_values(["period", "geo"]).reset_index(drop=True)
 
 
 def load_cpi_yoy(
     data_dir: Path | str = Path("data"),
     refresh: bool = False,
+    require_all_provinces: bool = True,
 ) -> pd.DataFrame:
     """Load annual All-items and Shelter CPI YoY % change (18100005) by province & Canada."""
     zip_path = ensure_dataset("18100005", Path(data_dir), refresh=refresh)
     df = _read_statcan_csv(
         zip_path,
         "18100005",
-        ("REF_DATE", "GEO", "Products and product groups", "VALUE"),
+        ("REF_DATE", "GEO", "Products and product groups", "UOM", "SCALAR_FACTOR", "VALUE"),
     )
     sub = df.loc[
         df["GEO"].isin(VALID_GEOS)
@@ -112,41 +134,62 @@ def load_cpi_yoy(
         raise ValueError(
             "Table 18-10-0005-01 returned no All-items or Shelter CPI rows."
         )
+    uoms = sub["UOM"].dropna().astype(str).unique().tolist()
+    if len(uoms) != 1:
+        raise ValueError(
+            f"Mixed or missing UOM base years in Table 18-10-0005-01 CPI series: {uoms!r}."
+        )
+    scalars = sub["SCALAR_FACTOR"].dropna().astype(str).str.lower().unique().tolist()
+    if scalars != ["units"]:
+        raise ValueError(
+            f"Unexpected SCALAR_FACTOR in Table 18-10-0005-01: {scalars!r} (expected ['units'])."
+        )
     sub["year"] = sub["year"].astype(int)
+    assert_no_duplicates(
+        sub, ["GEO", "year", "Products and product groups"], "Table 18-10-0005-01"
+    )
 
     piv = (
-        sub.pivot_table(
+        sub.pivot(
             index=["GEO", "year"],
             columns="Products and product groups",
             values="VALUE",
-            aggfunc="first",
         )
         .sort_index()
         .reset_index()
     )
+    missing_cols = [c for c in ("All-items", "Shelter") if c not in piv.columns]
+    if missing_cols:
+        raise ValueError(
+            f"Table 18-10-0005-01 missing expected CPI group(s): {', '.join(missing_cols)}."
+        )
+
     year_gap = piv.groupby("GEO")["year"].diff()
-    if "All-items" in piv.columns:
-        piv["all_items_yoy"] = (
-            piv.groupby("GEO")["All-items"].pct_change() * 100.0
-        ).where(year_gap == 1)
-    else:
-        piv["all_items_yoy"] = float("nan")
-    if "Shelter" in piv.columns:
-        piv["shelter_yoy"] = (
-            piv.groupby("GEO")["Shelter"].pct_change() * 100.0
-        ).where(year_gap == 1)
-    else:
-        piv["shelter_yoy"] = float("nan")
+    piv["all_items_yoy"] = (
+        piv.groupby("GEO")["All-items"].pct_change(fill_method=None) * 100.0
+    ).where(year_gap == 1)
+    piv["shelter_yoy"] = (
+        piv.groupby("GEO")["Shelter"].pct_change(fill_method=None) * 100.0
+    ).where(year_gap == 1)
     piv = piv.rename(columns={"GEO": "geo"})
-    return piv[["year", "geo", "all_items_yoy", "shelter_yoy"]].dropna(
+    out = piv[["year", "geo", "all_items_yoy", "shelter_yoy"]].dropna(
         subset=["all_items_yoy", "shelter_yoy"], how="all"
     ).reset_index(drop=True)
+    if out.empty:
+        raise ValueError("Table 18-10-0005-01 produced no consecutive YoY CPI rows.")
+    if require_all_provinces:
+        latest_complete = out.dropna(subset=["all_items_yoy", "shelter_yoy"])
+        assert_latest_provinces_present(
+            latest_complete, "year", "geo", "Table 18-10-0005-01"
+        )
+    return out
 
 
 def load_real_gdp_per_capita(
     data_dir: Path | str = Path("data"),
     refresh: bool = False,
     refresh_pop: bool | None = None,
+    require_all_provinces: bool = True,
 ) -> pd.DataFrame:
     """Compute Chained (2017) real GDP per capita & YoY growth (36100222 / 17100009)."""
     zip_gdp = ensure_dataset("36100222", Path(data_dir), refresh=refresh)
@@ -168,6 +211,7 @@ def load_real_gdp_per_capita(
             "Table 36-10-0222-01 returned no Chained (2017) dollars GDP rows."
         )
     sub["year"] = sub["year"].astype(int)
+    assert_no_duplicates(sub, ["year", "GEO"], "Table 36-10-0222-01")
 
     mult = sub["SCALAR_FACTOR"].astype(str).str.lower().map(
         {"millions": 1_000_000.0, "thousands": 1_000.0, "units": 1.0}
@@ -200,21 +244,25 @@ def load_real_gdp_per_capita(
     merged["real_gdp_pc"] = merged["gdp_dollars"] / merged["pop"]
     year_gap = merged.groupby("GEO")["year"].diff()
     merged["real_gdp_pc_yoy"] = (
-        merged.groupby("GEO")["real_gdp_pc"].pct_change() * 100.0
+        merged.groupby("GEO")["real_gdp_pc"].pct_change(fill_method=None) * 100.0
     ).where(year_gap == 1)
     merged["real_gdp_yoy"] = (
-        merged.groupby("GEO")["gdp_dollars"].pct_change() * 100.0
+        merged.groupby("GEO")["gdp_dollars"].pct_change(fill_method=None) * 100.0
     ).where(year_gap == 1)
-    return merged.rename(columns={"GEO": "geo"})[
+    out = merged.rename(columns={"GEO": "geo"})[
         ["year", "geo", "real_gdp_pc", "real_gdp_pc_yoy", "real_gdp_yoy"]
     ].reset_index(drop=True)
+    if require_all_provinces:
+        assert_latest_provinces_present(out, "year", "geo", "Table 36-10-0222-01")
+    return out
 
 
 def load_median_after_tax_income(
     data_dir: Path | str = Path("data"),
     refresh: bool = False,
+    require_all_provinces: bool = True,
 ) -> tuple[pd.DataFrame, str]:
-    """Load median after-tax household income in constant dollars (11100190)."""
+    """Load median after-tax income for economic families & unattached individuals (11100190)."""
     zip_path = ensure_dataset("11100190", Path(data_dir), refresh=refresh)
     df = _read_statcan_csv(
         zip_path,
@@ -240,7 +288,10 @@ def load_median_after_tax_income(
     sub["year"] = pd.to_numeric(sub["REF_DATE"], errors="coerce")
     sub["VALUE"] = pd.to_numeric(sub["VALUE"], errors="coerce")
     sub = sub.dropna(subset=["year", "VALUE"])
+    if sub.empty:
+        raise ValueError("Table 11-10-0190-01 returned no median after-tax income rows.")
     sub["year"] = sub["year"].astype(int)
+    assert_no_duplicates(sub, ["year", "GEO"], "Table 11-10-0190-01")
     mult = sub["SCALAR_FACTOR"].astype(str).str.lower().map(
         {"units": 1.0, "thousands": 1_000.0}
     )
@@ -255,6 +306,8 @@ def load_median_after_tax_income(
     out = sub.rename(columns={"GEO": "geo"})[
         ["year", "geo", "median_income"]
     ].sort_values(["year", "geo"]).reset_index(drop=True)
+    if require_all_provinces:
+        assert_latest_provinces_present(out, "year", "geo", "Table 11-10-0190-01")
     return out, uom
 
 
@@ -298,8 +351,8 @@ def export_economy_payload(
             continue
         cpi_by_year[str(int(yr))] = {
             str(r["geo"]): {
-                "all": _round_or_none(r["all_items_yoy"], 2),
-                "shelter": _round_or_none(r["shelter_yoy"], 2),
+                "all": round_or_none(r["all_items_yoy"], 2),
+                "shelter": round_or_none(r["shelter_yoy"], 2),
             }
             for _, r in grp.iterrows()
         }
@@ -311,9 +364,9 @@ def export_economy_payload(
             continue
         gdp_by_year[str(int(yr))] = {
             str(r["geo"]): {
-                "pc": _round_or_none(r["real_gdp_pc"], 0),
-                "pc_yoy": _round_or_none(r["real_gdp_pc_yoy"], 2),
-                "gdp_yoy": _round_or_none(r["real_gdp_yoy"], 2),
+                "pc": round_or_none(r["real_gdp_pc"], 0),
+                "pc_yoy": round_or_none(r["real_gdp_pc_yoy"], 2),
+                "gdp_yoy": round_or_none(r["real_gdp_yoy"], 2),
             }
             for _, r in grp.iterrows()
         }
@@ -332,7 +385,7 @@ def export_economy_payload(
             "mode": "exact_period",
             "periods": sorted(housing_by_period.keys()),
             "by_period": housing_by_period,
-            "note": "Exact 4-quarter sum (Q3 + Q4 + Q1 + Q2, July–June); provinces only (territories not published).",
+            "note": "Exact 4-quarter sum (Q3 + Q4 + Q1 + Q2, July–June); provinces only. ΔPop ÷ 2.4 is an illustrative constant benchmark.",
         },
         "cpi": {
             "table": "18-10-0005-01",
@@ -340,15 +393,15 @@ def export_economy_payload(
             "max_lag_years": 2,
             "years": sorted(int(y) for y in cpi_by_year.keys()),
             "by_year": cpi_by_year,
-            "note": "Annual YoY % change in All-items and Shelter CPI; provinces only.",
+            "note": "Annual YoY % change in All-items and Shelter CPI (includes mortgage interest cost); provinces only.",
         },
         "gdp": {
             "table": "36-10-0222-01",
-            "target_mode": "start_year",
+            "target_mode": "end_year",
             "max_lag_years": 2,
             "years": sorted(int(y) for y in gdp_by_year.keys()),
             "by_year": gdp_by_year,
-            "note": "Real GDP at market prices (Chained 2017 $) divided by July 1 population (17-10-0009-01).",
+            "note": "Real GDP at market prices (Chained 2017 $) ÷ July 1 pop (17-10-0009-01). Paired on period end year so YoY matches the July-to-July denominator; chained levels are not strictly comparable across provinces.",
         },
         "income": {
             "table": "11-10-0190-01",

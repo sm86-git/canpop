@@ -493,3 +493,43 @@ def test_reconciliation_mismatch_raises_value_error(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Component reconciliation failed.*Alberta"):
         load_demographic_balance("2025/2026", data_dir=tmp_path)
+
+
+def test_duplicate_component_and_churn_rows_raise_value_error(tmp_path: Path) -> None:
+    """Duplicate (GEO, component) or (GEO, In/Out-migrants) rows must raise ValueError."""
+    from canpop.data import PROVINCES
+
+    comp_lines = ["REF_DATE,GEO,Components of population growth,VALUE"]
+    pop_lines = ["REF_DATE,GEO,VALUE"]
+    churn_lines = ["REF_DATE,GEO,Interprovincial migrants,VALUE"]
+    for p in PROVINCES:
+        pop_lines.append(f"2025-07-01,{p},1000000")
+        pop_lines.append(f"2026-07-01,{p},1001000")
+        comp_lines.append(f"2025/2026,{p},Births,2000")
+        comp_lines.append(f"2025/2026,{p},Deaths,1000")
+        comp_lines.append(f"2025/2026,{p},Immigrants,500")
+        comp_lines.append(f"2025/2026,{p},Net emigration,500")
+        comp_lines.append(f"2025/2026,{p},Net non-permanent residents,0")
+        comp_lines.append(f"2025/2026,{p},Net interprovincial migration,0")
+        churn_lines.append(f"2025/2026,{p},In-migrants,1000")
+        churn_lines.append(f"2025/2026,{p},Out-migrants,1000")
+
+    with zipfile.ZipFile(tmp_path / "17100009-eng.zip", "w") as zf:
+        zf.writestr("17100009.csv", "\n".join(pop_lines) + "\n")
+
+    # Conflicting duplicate churn row in 17100021
+    bad_churn = churn_lines + ["2025/2026,Alberta,In-migrants,99999"]
+    with zipfile.ZipFile(tmp_path / "17100008-eng.zip", "w") as zf:
+        zf.writestr("17100008.csv", "\n".join(comp_lines) + "\n")
+    with zipfile.ZipFile(tmp_path / "17100021-eng.zip", "w") as zf:
+        zf.writestr("17100021.csv", "\n".join(bad_churn) + "\n")
+
+    with pytest.raises(ValueError, match="Duplicate.*17-10-0021-01"):
+        load_demographic_balance("2025/2026", data_dir=tmp_path, include_gross_churn=True)
+
+    # Conflicting duplicate component row in 17100008
+    bad_comp = comp_lines + ["2025/2026,Alberta,Births,99999"]
+    with zipfile.ZipFile(tmp_path / "17100008-eng.zip", "w") as zf:
+        zf.writestr("17100008.csv", "\n".join(bad_comp) + "\n")
+    with pytest.raises(ValueError, match="Duplicate.*17-10-0008-01"):
+        load_demographic_balance("2025/2026", data_dir=tmp_path, include_gross_churn=False)

@@ -399,12 +399,15 @@ def _build_demographic_balance_from_frames(
         )
 
     comp_period = comp_df.loc[comp_df["REF_DATE"] == period].copy()
+    if comp_period.duplicated(subset=["GEO", "Components of population growth"]).any():
+        raise ValueError(
+            f"Duplicate (GEO, component) rows detected for period {period!r} in Table 17-10-0008-01."
+        )
     comp_period["VALUE"] = pd.to_numeric(comp_period["VALUE"], errors="coerce")
-    comp_pivot = comp_period.pivot_table(
+    comp_pivot = comp_period.pivot(
         index="GEO",
         columns="Components of population growth",
         values="VALUE",
-        aggfunc="first",
     )
 
     churn_pivot: pd.DataFrame | None = None
@@ -416,12 +419,16 @@ def _build_demographic_balance_from_frames(
             raise ValueError(
                 f"Period {period!r} not found in Table 17-10-0021-01."
             )
+        if churn_period.duplicated(subset=["GEO", "Interprovincial migrants"]).any():
+            raise ValueError(
+                f"Duplicate (GEO, Interprovincial migrants) rows detected for period "
+                f"{period!r} in Table 17-10-0021-01."
+            )
         churn_period["VALUE"] = pd.to_numeric(churn_period["VALUE"], errors="coerce")
-        churn_pivot = churn_period.pivot_table(
+        churn_pivot = churn_period.pivot(
             index="GEO",
             columns="Interprovincial migrants",
             values="VALUE",
-            aggfunc="first",
         )
 
     def _has_complete_geo(geo_name: str) -> bool:

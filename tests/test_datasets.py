@@ -6,12 +6,13 @@ import json
 import zipfile
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
-from canpop.data import PROVINCES, _build_demographic_balance_from_frames
+from canpop.data import PROVINCES, _build_demographic_balance_from_frames, load_demographic_balance
 from canpop.datasets.alignment import resolve_secondary_year
+from canpop.datasets.common import round_or_none
 from canpop.datasets.economy import (
-    _round_or_none as econ_round_or_none,
     export_economy_payload,
     load_cpi_yoy,
     load_housing_starts_by_period,
@@ -24,7 +25,6 @@ from canpop.datasets.migration import (
     load_origin_destination_all,
 )
 from canpop.datasets.social import (
-    _round_or_none as social_round_or_none,
     export_social_payload,
     load_age_structure,
     load_crime_severity,
@@ -98,9 +98,9 @@ def test_economy_loaders_and_strict_json() -> None:
     assert align.status in {"aligned", "lagged"}
     assert align.matched_year == min(2025, latest_inc_yr)
 
-    assert econ_round_or_none(float("inf")) is None
-    assert econ_round_or_none(float("-inf")) is None
-    assert econ_round_or_none(float("nan")) is None
+    assert round_or_none(float("inf")) is None
+    assert round_or_none(float("-inf")) is None
+    assert round_or_none(float("nan")) is None
 
     payload = export_economy_payload(data_dir=DATA_DIR)
     raw = json.dumps(payload, allow_nan=False)
@@ -108,6 +108,38 @@ def test_economy_loaders_and_strict_json() -> None:
     # CPI years start when provincial Shelter YoY exists (1980+); GDP starts when pc_yoy exists (1982+)
     assert min(payload["cpi"]["years"]) >= 1980
     assert min(payload["gdp"]["years"]) >= 1982
+    assert payload["gdp"]["target_mode"] == "end_year"
+
+    # Index-identity check: paired GDP/capita YoY must embed the exact demographic period's pop growth
+    gdp_years = payload["gdp"]["years"]
+    for period, expected_yr in (("2023/2024", 2024), ("2024/2025", 2025)):
+        align_g = resolve_secondary_year(period, gdp_years, payload["gdp"]["target_mode"])
+        assert align_g.status == "aligned"
+        assert align_g.matched_year == expected_yr
+        bal = load_demographic_balance(period, data_dir=DATA_DIR)
+        g_yr = payload["gdp"]["by_year"][str(expected_yr)]
+        for _, row in bal.df.iterrows():
+            geo = str(row["geo"])
+            entry = g_yr[geo]
+            implied_pop_pct = (
+                (1.0 + entry["gdp_yoy"] / 100.0) / (1.0 + entry["pc_yoy"] / 100.0) - 1.0
+            ) * 100.0
+            assert abs(implied_pop_pct - float(row["total_pct"])) < 0.05, (
+                f"GDP denominator mismatch for {period} {geo}: "
+                f"implied {implied_pop_pct:.3f}% vs balance {row['total_pct']:.3f}%"
+            )
+
+    # Future-proof check on 2025/2026 against live gdp_years (handles future 2026 StatCan release)
+    latest_gdp_yr = max(gdp_years)
+    align_latest_g = resolve_secondary_year("2025/2026", gdp_years, payload["gdp"]["target_mode"])
+    assert align_latest_g.status in {"aligned", "lagged"}
+    assert align_latest_g.matched_year == min(2026, latest_gdp_yr)
+
+    # Deterministic check: when latest GDP year is 2025, 2025/2026 lags by 1 year under end_year mode
+    align_det_g = resolve_secondary_year("2025/2026", [2024, 2025], "end_year")
+    assert align_det_g.status == "lagged"
+    assert align_det_g.matched_year == 2025
+    assert align_det_g.lag_years == 1
 
 
 def test_social_loaders_and_strict_json() -> None:
@@ -134,13 +166,16 @@ def test_social_loaders_and_strict_json() -> None:
     h_latest = health.loc[health["year"] == latest_health_yr]
     assert set(PROVINCES).issubset(set(h_latest["geo"]))
     assert ((h_latest["with_provider_pct"] + h_latest["without_provider_pct"] - 100.0).abs() < 1e-9).all()
+    assert (h_latest["without_ci_low"] <= h_latest["without_provider_pct"]).all()
+    assert (h_latest["without_provider_pct"] <= h_latest["without_ci_high"]).all()
     # Territories not published in annual provincial CCHS table 13-10-0905
     assert "Yukon" not in set(h_latest["geo"])
-    assert social_round_or_none(float("inf")) is None
 
     payload = export_social_payload(data_dir=DATA_DIR)
     raw = json.dumps(payload, allow_nan=False)
     assert len(raw) > 5_000
+    h_ca = payload["health"]["by_year"][str(latest_health_yr)]["Canada"]
+    assert h_ca["ci_lo"] <= h_ca["without_p"] <= h_ca["ci_hi"]
 
 
 def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> None:
@@ -151,19 +186,172 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
     # Year-gap CPI: 2020 -> 2022 must NOT compute a fake YoY % across a 2-year gap
     _zip_csv(
         "18100005",
-        "REF_DATE,GEO,Products and product groups,VALUE\n"
-        "2020,Alberta,All-items,100.0\n"
-        "2020,Alberta,Shelter,100.0\n"
-        "2022,Alberta,All-items,120.0\n"
-        "2022,Alberta,Shelter,130.0\n"
-        "2023,Alberta,All-items,126.0\n"
-        "2023,Alberta,Shelter,143.0\n",
+        "REF_DATE,GEO,Products and product groups,UOM,SCALAR_FACTOR,VALUE\n"
+        "2020,Alberta,All-items,2002=100,units,100.0\n"
+        "2020,Alberta,Shelter,2002=100,units,100.0\n"
+        "2022,Alberta,All-items,2002=100,units,120.0\n"
+        "2022,Alberta,Shelter,2002=100,units,130.0\n"
+        "2023,Alberta,All-items,2002=100,units,126.0\n"
+        "2023,Alberta,Shelter,2002=100,units,143.0\n",
     )
-    cpi_gap = load_cpi_yoy(data_dir=tmp_path)
+    cpi_gap = load_cpi_yoy(data_dir=tmp_path, require_all_provinces=False)
     assert 2022 not in set(cpi_gap["year"])
     assert list(cpi_gap["year"]) == [2023]
     assert abs(float(cpi_gap["all_items_yoy"].iloc[0]) - 5.0) < 1e-9
     assert abs(float(cpi_gap["shelter_yoy"].iloc[0]) - 10.0) < 1e-9
+
+    # Mixed UOM base years in CPI must raise ValueError instead of fabricated rebase drops
+    _zip_csv(
+        "18100005",
+        "REF_DATE,GEO,Products and product groups,UOM,SCALAR_FACTOR,VALUE\n"
+        "2025,Alberta,All-items,2002=100,units,160.0\n"
+        "2025,Alberta,Shelter,2002=100,units,180.0\n"
+        "2026,Alberta,All-items,2025=100,units,103.0\n"
+        "2026,Alberta,Shelter,2025=100,units,104.0\n",
+    )
+    with pytest.raises(ValueError, match="Mixed or missing UOM"):
+        load_cpi_yoy(data_dir=tmp_path, require_all_provinces=False)
+
+    # Missing cell in Shelter (All-items present) must NOT forward-fill a fake 0% or 2-yr YoY
+    _zip_csv(
+        "18100005",
+        "REF_DATE,GEO,Products and product groups,UOM,SCALAR_FACTOR,VALUE\n"
+        "2020,Alberta,All-items,2002=100,units,100.0\n"
+        "2020,Alberta,Shelter,2002=100,units,100.0\n"
+        "2021,Alberta,All-items,2002=100,units,105.0\n"
+        "2022,Alberta,All-items,2002=100,units,110.25\n"
+        "2022,Alberta,Shelter,2002=100,units,120.0\n",
+    )
+    cpi_nan = load_cpi_yoy(data_dir=tmp_path, require_all_provinces=False)
+    assert cpi_nan.loc[cpi_nan["year"] == 2021, "shelter_yoy"].isna().all()
+    assert cpi_nan.loc[cpi_nan["year"] == 2022, "shelter_yoy"].isna().all()
+    assert abs(float(cpi_nan.loc[cpi_nan["year"] == 2021, "all_items_yoy"].iloc[0]) - 5.0) < 1e-9
+
+    # Renamed "Shelter" category must raise ValueError instead of silent empty payload
+    _zip_csv(
+        "18100005",
+        "REF_DATE,GEO,Products and product groups,UOM,SCALAR_FACTOR,VALUE\n"
+        "2020,Alberta,All-items,2002=100,units,100.0\n"
+        "2021,Alberta,All-items,2002=100,units,105.0\n",
+    )
+    with pytest.raises(ValueError, match="missing expected CPI group"):
+        load_cpi_yoy(data_dir=tmp_path, require_all_provinces=False)
+
+    # Duplicate CPI key must raise ValueError (strict pivot, never silent aggfunc="first")
+    _zip_csv(
+        "18100005",
+        "REF_DATE,GEO,Products and product groups,UOM,SCALAR_FACTOR,VALUE\n"
+        "2020,Alberta,All-items,2002=100,units,100.0\n"
+        "2020,Alberta,All-items,2002=100,units,101.0\n"
+        "2020,Alberta,Shelter,2002=100,units,100.0\n",
+    )
+    with pytest.raises(ValueError, match="Duplicate"):
+        load_cpi_yoy(data_dir=tmp_path, require_all_provinces=False)
+
+    # Missing province coverage in latest year raises ValueError by default
+    _zip_csv(
+        "18100005",
+        "REF_DATE,GEO,Products and product groups,UOM,SCALAR_FACTOR,VALUE\n"
+        "2020,Alberta,All-items,2002=100,units,100.0\n"
+        "2020,Alberta,Shelter,2002=100,units,100.0\n"
+        "2021,Alberta,All-items,2002=100,units,105.0\n"
+        "2021,Alberta,Shelter,2002=100,units,106.0\n",
+    )
+    with pytest.raises(ValueError, match="missing expected province"):
+        load_cpi_yoy(data_dir=tmp_path, require_all_provinces=True)
+
+    # Renamed NPR permit category raises ValueError (no silent zero-fill)
+    _zip_csv(
+        "17100121",
+        "REF_DATE,GEO,Non-permanent resident types,VALUE\n"
+        "2026-07-01,Alberta,\"Total, non-permanent residents\",1000\n"
+        "2026-07-01,Alberta,Work permit holders only,500\n"
+        "2026-07-01,Alberta,Work and study permit holders,100\n"
+        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",200\n"
+        "2026-07-01,Alberta,Other,200\n",
+    )
+    with pytest.raises(ValueError, match="missing expected NPR permit category"):
+        load_npr_by_permit(data_dir=tmp_path, require_all_provinces=False)
+
+    # Suppressed NPR cell preserves None (not 0), while mismatched complete sum raises ValueError
+    _zip_csv(
+        "17100121",
+        "REF_DATE,GEO,Non-permanent resident types,VALUE\n"
+        "2026-07-01,Alberta,\"Total, non-permanent residents\",1000\n"
+        "2026-07-01,Alberta,Work permit holders only,500\n"
+        "2026-07-01,Alberta,Study permit holders only,200\n"
+        "2026-07-01,Alberta,Work and study permit holders,100\n"
+        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",150\n"
+        "2026-07-01,Alberta,Other,50\n"
+        "2026-07-01,Yukon,\"Total, non-permanent residents\",50\n"
+        "2026-07-01,Yukon,Work permit holders only,30\n"
+        "2026-07-01,Yukon,Study permit holders only,..\n"
+        "2026-07-01,Yukon,Work and study permit holders,5\n"
+        "2026-07-01,Yukon,\"Total, asylum claimants, protected persons and related groups\",5\n"
+        "2026-07-01,Yukon,Other,5\n",
+    )
+    npr_sup = load_npr_by_permit(data_dir=tmp_path, require_all_provinces=False)
+    yk_study = npr_sup.loc[npr_sup["geo"] == "Yukon", "study_only"].iloc[0]
+    assert pd.isna(yk_study)
+
+    _zip_csv(
+        "17100121",
+        "REF_DATE,GEO,Non-permanent resident types,VALUE\n"
+        "2026-07-01,Alberta,\"Total, non-permanent residents\",1000\n"
+        "2026-07-01,Alberta,Work permit holders only,100\n"
+        "2026-07-01,Alberta,Study permit holders only,100\n"
+        "2026-07-01,Alberta,Work and study permit holders,100\n"
+        "2026-07-01,Alberta,\"Total, asylum claimants, protected persons and related groups\",100\n"
+        "2026-07-01,Alberta,Other,100\n",
+    )
+    with pytest.raises(ValueError, match="do not sum to total"):
+        load_npr_by_permit(data_dir=tmp_path, require_all_provinces=False)
+
+    # Duplicate quarterly housing starts row raises ValueError
+    _zip_csv(
+        "34100135",
+        "REF_DATE,GEO,Housing estimates,Type of unit,Seasonal adjustment,SCALAR_FACTOR,VALUE\n"
+        "2025-07,Alberta,Housing starts,Total units,Unadjusted,units,100\n"
+        "2025-07,Alberta,Housing starts,Total units,Unadjusted,units,100\n",
+    )
+    with pytest.raises(ValueError, match="Duplicate"):
+        load_housing_starts_by_period(data_dir=tmp_path, require_all_provinces=False)
+
+    # Age shares not summing to 100% raises ValueError
+    _zip_csv(
+        "17100005",
+        "REF_DATE,GEO,Gender,Age group,VALUE\n"
+        "2025,Alberta,Total - gender,All ages,1000\n"
+        "2025,Alberta,Total - gender,0 to 14 years,100\n"
+        "2025,Alberta,Total - gender,15 to 64 years,500\n"
+        "2025,Alberta,Total - gender,65 years and older,100\n"
+        "2025,Alberta,Total - gender,Median age,38.0\n",
+    )
+    with pytest.raises(ValueError, match="do not sum to 100%"):
+        load_age_structure(data_dir=tmp_path, require_all_provinces=False)
+
+    # Age rows with All ages present but missing age bands must not pass silently
+    _zip_csv(
+        "17100005",
+        "REF_DATE,GEO,Gender,Age group,VALUE\n"
+        "2025,Alberta,Total - gender,All ages,1000\n"
+        "2025,Alberta,Total - gender,0 to 14 years,..\n"
+        "2025,Alberta,Total - gender,15 to 64 years,..\n"
+        "2025,Alberta,Total - gender,65 years and older,..\n"
+        "2025,Alberta,Total - gender,Median age,..\n",
+    )
+    with pytest.raises(ValueError, match="missing expected age group|no rows with complete"):
+        load_age_structure(data_dir=tmp_path, require_all_provinces=False)
+
+    # Unexpected UOM in Crime Severity Index raises ValueError
+    _zip_csv(
+        "35100026",
+        "REF_DATE,GEO,Statistics,UOM,VALUE\n"
+        "2025,Alberta [48],Crime severity index,Rate,80.0\n"
+        "2025,Alberta [48],Violent crime severity index,Rate,90.0\n",
+    )
+    with pytest.raises(ValueError, match="Unexpected UOM"):
+        load_crime_severity(data_dir=tmp_path, require_all_provinces=False)
 
     # Unexpected SCALAR_FACTOR in Housing Starts raises ValueError
     _zip_csv(
@@ -218,7 +406,7 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
     )
     _zip_csv(
         "35100026",
-        "REF_DATE,GEO,Statistics,VALUE\n",
+        "REF_DATE,GEO,Statistics,UOM,VALUE\n",
     )
     _zip_csv(
         "13100905",
