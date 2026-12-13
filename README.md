@@ -43,13 +43,10 @@ All 13 tables download directly from Statistics Canada's public CSV ZIP endpoint
 | **4. Age, Crime & Health** | 65+ share & Total Fertility Rate (TFR) vs. natural change, Overall & Violent Crime Severity Index (CSI), Canadian Community Health Survey (CCHS) adults without a regular healthcare provider | `17-10-0005-01`, `13-10-0418-01`, `35-10-0026-01`, `13-10-0905-01` |
 | **5. Structural Signals** | Rolling 4-year cumulative housing balance, 55-year working-age (15–64) per senior (65+) support ratio, Real GDP per capita YoY trajectory, 100%-stacked NPR permit mix | Derived client-side from Tabs 1–4 |
 
+- **Shareable views:** **Copy view link** encodes the active tab, period, jurisdiction scope, highlight, chart options, and table sort in the URL hash (restored against current published StatCan data).
+- **Source & period transparency:** The Balance table and GDP comparison display matched periods, direct StatCan table links, and the UTC build timestamp. See the [roadmap](docs/roadmap.md) for planned enhancements.
+
 ---
-
-The ranked Balance table and the GDP comparison show the periods used, links to the underlying Statistics Canada tables and the dashboard build time in UTC. The build time records when the dashboard was generated. Each source has its own publication schedule.
-
-Use **Copy view link** to share the selected tab, period, jurisdiction scope, highlight, chart options, and table sort. The link opens that view using the dashboard's current published data. Statistics Canada revisions can change the values shown for the same period.
-
-See the [dashboard roadmap](docs/roadmap.md) for planned usability work and future features.
 
 ## Methodology & Checks
 
@@ -62,10 +59,9 @@ See the [dashboard roadmap](docs/roadmap.md) for planned usability work and futu
     + Natural Change               (Births - Deaths)
     + StatCan Residual             (0 in postcensal years)
   ```
-- **Cross-Table Migration & Schema Checks:** Table `17-10-0021-01` (`In − Out == Net`) and Table `17-10-0022-01` reconcile to `17-10-0008-01` across all 55 periods. Before compressing the matrix, the build requires every directed pair, including explicit zeros, and checks arrivals and departures separately against `17-10-0021-01`. Secondary loaders reject duplicate keys, missing required categories, unexpected scalar/unit labels, and missing provincial coverage in the latest period.
-- **Temporal Pairing Rules:** Housing starts (`34-10-0135-01`) sum exact July–June quarters (Q3+Q4+Q1+Q2). Real GDP per capita YoY (`36-10-0222-01` ÷ July 1 `17-10-0009-01`) pairs demographic period `Y/(Y+1)` with calendar year `Y+1` (`end_year`) so the YoY denominator matches `Pop_Jul(Y+1) / Pop_Jul(Y)`. If GDP lags, both scatter axes use the demographic period ending in the matched GDP year. The badge identifies the lag. Other annual secondary series (CPI, income, age, TFR, CSI, CCHS) pair on `start_year` (`Y`). Lags of 1–2 years show an amber lag badge; gaps `> 2 years` show an empty-state card with a jump button.
-- **Rolling windows and age ratios:** Housing balances require four consecutive July–June periods. Working-age residents per senior is the count aged 15–64 divided by the count aged 65+, rounded once. It measures age composition, not employment.
-- **Historical Territory Continuity:** Periods before 1991/1992 use Statistics Canada's combined `Northwest Territories including Nunavut` series.
+- **Cross-Table Migration & Schema Checks:** Tables `17-10-0021-01` (`In − Out == Net`) and `17-10-0022-01` (all directed pairs, arrivals, and departures) reconcile to `17-10-0008-01` across all 55 periods. Loaders reject duplicate keys, missing required categories, unexpected scalar/unit labels, and incomplete latest-year provincial coverage.
+- **Temporal Pairing Rules:** Housing starts (`34-10-0135-01`) sum exact July–June quarters (Q3+Q4+Q1+Q2). Real GDP per capita YoY (`36-10-0222-01` ÷ July 1 `17-10-0009-01`) pairs demographic period `Y/(Y+1)` with calendar year `Y+1` (`end_year`) so the denominator matches `Pop_Jul(Y+1) / Pop_Jul(Y)`; if GDP lags, both scatter axes align to the matched GDP year's demographic period. Other annual series (CPI, income, age, TFR, CSI, CCHS) pair on `start_year` (`Y`). Lags of 1–2 years display an amber badge; gaps `> 2 years` show an empty-state card with a jump button.
+- **Derived Multi-Year Metrics & Continuity:** Rolling housing balances require four consecutive July–June periods (and omit shrinking or `<0.5%` 4-year growth provinces from `Coverage ×`). Working-age residents per senior (`15–64 ÷ 65+`) is computed from raw counts before rounding and measures age structure, not employment. Periods before 1991/1992 use StatCan's combined `Northwest Territories including Nunavut` series.
 
 ## Caveats & Limitations
 
@@ -105,9 +101,9 @@ uv run canpop-build-site --phases 1-4 --serve          # Build & preview at http
 uv run canpop-build-site --phases 1 --serve            # Fast Phase 1 build (3 core ZIPs only)
 ```
 
----
+Builds stage into a temporary directory before replacing `--out-dir`; use a dedicated output directory.
 
-The builder stages the bundle before publishing. Print links show the latest available period even when viewing historical data. `--skip-pngs` removes only generated PNGs identified by the previous manifest. Use a dedicated output directory for site assets.
+---
 
 ## Project Layout
 
@@ -129,21 +125,16 @@ The builder stages the bundle before publishing. Print links show the latest ava
 
 ```bash
 uv sync --extra dev
-uv run pytest -v -W error               # Warning-free test run across all 55 periods, loaders & JS
+uv run pytest -v -W error               # Warning-free suite across all 55 periods, loaders & JS
+uv run python -m canpop.site.revisions --previous prev/data --current site/data --out reports
 ```
 
-To compare two complete builds, pass the directories containing their manifests and payloads.
-
-```bash
-uv run python -m canpop.site.revisions --previous previous/data --current site/data --out reports
-```
-
-The Markdown report summarizes revisions. The JSON report lists all changed balance values and separates source ZIP hash changes from changes in the published observations. Missing historical coverage fails the comparison. For a first release, use `--first-release` in place of `--previous`.
+`canpop.site.revisions` compares two builds across all JSON bundles (separating StatCan source ZIP hash changes from value changes and failing if historical coverage shrinks; use `--first-release` without a baseline). To verify the latest deployed release artifact locally via `gh`, run `bash scripts/download-pages-baseline.sh <owner/repo> <empty-dir>` and point `CANPOP_BROWSER_SITE` at `<empty-dir>/site` with `uv run pytest -m browser`.
 
 **Fork & self-host on GitHub Pages:**
 1. Fork this repository with default branch `main`.
 2. In **Settings → Pages → Build and deployment → Source**, choose **GitHub Actions**.
-3. For the **first deployment** on a new fork, run [deploy-pages.yml](.github/workflows/deploy-pages.yml) manually via **Actions → Run workflow** on `main` with **Start a baseline if this repository has never deployed Pages** (`first_release: true`) checked. After that initial baseline exists, `deploy-pages.yml` automatically runs offline checks, refreshes StatCan ZIPs, builds `./site/` (recording UTC build time and per-ZIP SHA-256 hashes in `data/manifest.json`), verifies accounting/revisions and Chromium rendering, and deploys on `push` to `main`, manual dispatch, or the 1st of each month. *(Note: GitHub pauses scheduled workflows on public repos after 60 days without repo activity; if prior artifacts expire past 90 days, trigger `workflow_dispatch` with `first_release: true`.)*
+3. Run [deploy-pages.yml](.github/workflows/deploy-pages.yml) once manually via **Actions → Run workflow** on `main` with `first_release: true` to establish the initial baseline. Subsequent pushes to `main`, manual dispatches, and monthly scheduled runs automatically refresh StatCan ZIPs, check revisions and Chromium rendering, retain a SHA-256-verified release bundle for 90 days, and deploy to Pages. *(Note: GitHub pauses scheduled workflows after 60 days without repo activity; if the latest release artifact expires past 90 days, automated runs fail closed until you re-bootstrap via `workflow_dispatch` with `first_release: true`.)*
 
 ## Inspiration
 
@@ -153,20 +144,3 @@ The flagship diverging stacked bar layout is visually inspired by the 50-state *
 
 - **Code:** Released under the [MIT License](LICENSE).
 - **Data:** Sourced from **Statistics Canada** under the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/reference/licence). Build timestamps and exact source ZIP SHA-256 checksums for the live site are published in `data/manifest.json`.
-
-### Inspect a release or rehearse recovery
-
-The Pages workflow compares each fresh build against the artifact from the latest successful deployment. It checks the accounting, historical coverage, and Chromium rendering before uploading the candidate site. Each successful build includes a revision report in the Actions summary. The **canpop-release** artifact retains the exact Pages tar archive, its SHA-256 digest, and the reports for up to 90 days, subject to repository retention settings. Preserve a separate copy if you need a longer recovery window. The original short-lived **github-pages** artifact supports the first comparison after upgrading the workflow.
-
-For a repository's first deployment, manually dispatch the workflow on `main` and enable **Start a baseline if this repository has never deployed Pages** (`first_release: true`). An expired or missing artifact for the latest known deployment fails closed on automated runs (never silently falling back to an older run); either recover the original bundle or explicitly re-bootstrap a new baseline via `workflow_dispatch` with `first_release: true`.
-
-To restore and verify the most recent successful bundle locally without refreshing Statistics Canada data, use an authenticated GitHub CLI. Set `recovery_dir` to an empty scratch directory.
-
-```bash
-recovery_dir="$(mktemp -d)"
-bash scripts/download-pages-baseline.sh sm86-git/canpop "$recovery_dir"
-uv run python -m playwright install chromium
-CANPOP_BROWSER_SITE="$recovery_dir/site" uv run pytest -q -m browser tests/browser -k release
-```
-
-For an older recovery point, download the named **canpop-release** artifact from the intended successful deployment run. Verify `site.tar.sha256` in the download directory with `shasum -a 256 -c site.tar.sha256`, then extract `site.tar` and use its site directory in the same browser command. Keep the source commit and workflow run ID with the recovered bundle. The rehearsal prepares a verified site directory for Pages; it does not change the live deployment.
