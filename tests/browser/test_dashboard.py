@@ -113,3 +113,43 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
         raise
     finally:
         page.close()
+
+
+@pytest.mark.parametrize("clipboard_available", [True, False], ids=["clipboard", "fallback"])
+def test_share_view_reopens_chart_settings(browser, release_site, clipboard_available):
+    from playwright.sync_api import expect
+
+    url, _ = release_site
+    with browser.new_context() as context:
+        if clipboard_available:
+            context.grant_permissions(["clipboard-read", "clipboard-write"], origin=url)
+        else:
+            context.add_init_script("""
+                Object.defineProperty(navigator, "clipboard", {
+                    value: {writeText: () => Promise.reject(new Error("Clipboard denied"))}
+                });
+            """)
+
+        page = context.new_page()
+        page.goto(f"{url}/#tab=signals&period=2024/2025")
+        page.locator("#focus-select").select_option("New Brunswick")
+        page.locator("#btn-backlog-ratio").click()
+        page.locator("#btn-gdp-all").click()
+        page.get_by_role("button", name="Copy view link").click()
+
+        if clipboard_available:
+            expect(page.get_by_role("status")).to_have_text("View link copied.")
+            shared_url = page.evaluate("navigator.clipboard.readText()")
+        else:
+            field = page.get_by_role("textbox", name="Link to this view")
+            expect(field).to_be_focused()
+            shared_url = field.input_value()
+            assert field.evaluate("(el) => el.selectionStart === 0 && el.selectionEnd === el.value.length")
+
+        fresh = context.new_page()
+        fresh.goto(shared_url)
+        expect(fresh.locator("#period-select")).to_have_value("2024/2025")
+        expect(fresh.locator("#focus-select")).to_have_value("New Brunswick")
+        expect(fresh.locator("#btn-backlog-ratio")).to_have_attribute("aria-pressed", "true")
+        expect(fresh.locator("#btn-gdp-all")).to_have_attribute("aria-pressed", "true")
+        expect(fresh.locator("#chart-housing-backlog")).to_contain_text("4-Year Coverage Ratio")

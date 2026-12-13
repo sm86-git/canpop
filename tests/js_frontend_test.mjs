@@ -387,16 +387,77 @@ assert.ok(support.hovertemplate.includes("working-age residents"));
 // the flagship files' actual year even while the charts show a different year.
 elements.set("download-links", new FakeElement("div"));
 const manifest = readJson("manifest.json");
-let init;
-window.location = { hash: "#period=1985/1986" };
-window.history = { replaceState() {} };
-window.addEventListener = (name, fn) => { if (name === "DOMContentLoaded") init = fn; };
+const dashboardUrl = "https://example.test/canpop/";
+const controls = [
+  "btn-trend-all", "btn-corridor-bars", "btn-afford-income",
+  "btn-backlog-ratio", "btn-gdp-all", "btn-scale-count",
+  "btn-copy-view", "share-view-status", "share-view-url", "focus-select",
+];
+for (const id of controls) {
+  const element = new FakeElement("div", id);
+  element.classList = { toggle() {} };
+  elements.set(id, element);
+}
+const fallback = elements.get("share-view-url");
+fallback.hidden = true;
+let selectedFallback = false;
+fallback.focus = () => {};
+fallback.select = () => { selectedFallback = true; };
+
+const listeners = {};
+window.location = new URL(dashboardUrl + "#period=1985/1986");
+window.history = {
+  replaceState(_state, _title, hash) {
+    window.location.hash = hash;
+  },
+};
+window.addEventListener = (name, fn) => { listeners[name] = fn; };
 globalThis.fetch = async (url) => ({ ok: true, json: () => readJson(path.basename(url)) });
 await importMod("app.js");
-await init();
+await listeners.DOMContentLoaded();
 const links = elements.get("download-links").children;
 assert.equal(links.length, 2);
 for (const link of links) assert.ok(link.textContent.includes(manifest.latest_period));
+
+// A link must round-trip chart options and sort order, including old links
+// that never specified those settings.
+const shared = "#tab=signals&period=2024/2025&terr=1&scale=count&focus=New+Brunswick"
+  + "&trend=all&corridors=bars&afford=income&housing=ratio&gdp=all&sort=births.desc";
+window.location.hash = shared;
+listeners.hashchange();
+for (const id of controls.slice(0, 6)) {
+  assert.equal(elements.get(id).getAttribute("aria-pressed"), "true", id);
+}
+assert.equal(elements.get("focus-select").value, "New Brunswick");
+assert.equal(new URLSearchParams(window.location.hash.slice(1)).get("sort"), "births.desc");
+assert.ok(plotCalls.get("chart-housing-backlog").layout.xaxis.title.text.includes("Coverage Ratio"));
+assert.equal(plotCalls.get("chart-gdp-trajectory").traces[0].x[0], 1982);
+
+const copy = elements.get("btn-copy-view");
+let copied;
+window.navigator = { clipboard: { async writeText(url) { copied = url; } } };
+await copy.listeners.click[0]();
+assert.equal(copied, window.location.href);
+assert.equal(elements.get("share-view-status").textContent, "View link copied.");
+window.navigator.clipboard.writeText = async () => { throw new Error("Clipboard denied"); };
+await copy.listeners.click[0]();
+assert.equal(fallback.hidden, false);
+assert.equal(fallback.value, copied);
+assert.ok(selectedFallback);
+
+window.location.hash = "#tab=migration&period=1985/1986&focus=Nunavut&housing=bogus&sort=invalid.asc";
+listeners.hashchange();
+assert.equal(fallback.hidden, true);
+for (const id of controls.slice(0, 6)) {
+  assert.equal(elements.get(id).getAttribute("aria-pressed"), "false", id);
+}
+assert.equal(elements.get("focus-select").value, "");
+assert.equal(new URLSearchParams(window.location.hash.slice(1)).get("sort"), null);
+assert.equal(plotCalls.get("chart-corridors").traces[0].type, "heatmap");
+
+elements.get("btn-corridor-bars").listeners.click[0]();
+assert.equal(new URLSearchParams(window.location.hash.slice(1)).get("corridors"), "bars");
+assert.equal(plotCalls.get("chart-corridors").traces[0].type, "bar");
 
 console.log(
   `JS frontend test suite PASSED (${renders} panel renders across ${balance.periods.length} periods).`

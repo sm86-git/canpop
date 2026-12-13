@@ -11,18 +11,23 @@ import { renderTabSocial } from "./tab_social.js";
 import { renderTabSignals } from "./tab_signals.js";
 
 const VALID_TABS = new Set(["balance", "migration", "economy", "social", "signals"]);
+const SORT_COLUMNS = new Set(["rank", "geo", "births", "deaths", "tot", "tot_pct", "churn"]);
+const VIEW_OPTIONS = [
+  // URL key, state property, default, alternate
+  ["scale", "scale", "pct", "count"],
+  ["trend", "trendWindow", "recent", "all"],
+  ["corridors", "corridorView", "heatmap", "bars"],
+  ["afford", "affordMetric", "cpi", "income"],
+  ["housing", "backlogMode", "units", "ratio"],
+  ["gdp", "gdpTrendWindow", "recent", "all"],
+];
 
 const state = {
   tab: "balance",
   period: "2025/2026",
   includeTerritories: false,
-  scale: "pct",
   focusGeo: "",
-  trendWindow: "recent",
-  corridorView: "heatmap",
-  affordMetric: "cpi",
-  backlogMode: "units",
-  gdpTrendWindow: "recent",
+  ...Object.fromEntries(VIEW_OPTIONS.map(([, prop, defaultValue]) => [prop, defaultValue])),
   tableSort: { key: "rank", dir: "asc" },
 };
 
@@ -41,24 +46,20 @@ async function fetchJson(path) {
 }
 
 function readHashState(periods, latestPeriod) {
-  // Reset all hash-backed fields to defaults first so empty/partial hashes never leave stale state
-  state.tab = "balance";
-  state.period = latestPeriod;
-  state.includeTerritories = false;
-  state.scale = "pct";
-  state.focusGeo = "";
-
-  const raw = window.location.hash.replace(/^#/, "");
-  if (!raw) return;
-
-  const params = new URLSearchParams(raw);
+  const params = new URLSearchParams(window.location.hash.slice(1));
   const tab = params.get("tab");
-  if (tab && VALID_TABS.has(tab)) state.tab = tab;
-  const p = params.get("period");
-  if (p && periods.includes(p)) state.period = p;
+  const period = params.get("period");
+  state.tab = VALID_TABS.has(tab) ? tab : "balance";
+  state.period = periods.includes(period) ? period : latestPeriod;
   state.includeTerritories = params.get("terr") === "1";
-  state.scale = params.get("scale") === "count" ? "count" : "pct";
   state.focusGeo = params.get("focus") || "";
+  for (const [key, prop, defaultValue, alternate] of VIEW_OPTIONS) {
+    state[prop] = params.get(key) === alternate ? alternate : defaultValue;
+  }
+  const [key, dir, extra] = (params.get("sort") || "").split(".");
+  state.tableSort = SORT_COLUMNS.has(key) && (dir === "asc" || dir === "desc") && extra === undefined
+    ? { key, dir }
+    : { key: "rank", dir: "asc" };
 }
 
 function writeHashState() {
@@ -66,9 +67,44 @@ function writeHashState() {
   params.set("tab", state.tab);
   params.set("period", state.period);
   if (state.includeTerritories) params.set("terr", "1");
-  if (state.scale !== "pct") params.set("scale", state.scale);
   if (state.focusGeo) params.set("focus", state.focusGeo);
-  window.history.replaceState(null, "", `#${params.toString()}`);
+  for (const [key, prop, defaultValue] of VIEW_OPTIONS) {
+    if (state[prop] !== defaultValue) params.set(key, state[prop]);
+  }
+  const { key, dir } = state.tableSort;
+  if (key !== "rank" || dir !== "asc") params.set("sort", `${key}.${dir}`);
+  const hash = `#${params.toString()}`;
+  if (window.location.hash !== hash) window.history.replaceState(null, "", hash);
+}
+
+function resetShareFeedback() {
+  const status = document.getElementById("share-view-status");
+  const field = document.getElementById("share-view-url");
+  if (status) status.textContent = "";
+  if (field) field.hidden = true;
+}
+
+function wireShareLink() {
+  const button = document.getElementById("btn-copy-view");
+  const status = document.getElementById("share-view-status");
+  const field = document.getElementById("share-view-url");
+  if (!button || !status || !field) return;
+  button.disabled = false;
+  button.addEventListener("click", async () => {
+    const url = window.location.href;
+    resetShareFeedback();
+    try {
+      await window.navigator.clipboard.writeText(url);
+      if (window.location.href === url) status.textContent = "View link copied.";
+    } catch {
+      if (window.location.href !== url) return;
+      field.value = url;
+      field.hidden = false;
+      status.textContent = "Copy the selected link.";
+      field.focus();
+      field.select();
+    }
+  });
 }
 
 function renderMastheadAndDownloads() {
@@ -230,13 +266,11 @@ function syncControlsFromState() {
   const clearBtn = document.getElementById("btn-clear-focus");
   const periodObj = datasets.balance.by_period[state.period];
   const provinceSet = new Set(datasets.balance.provinces);
-  if (focusSel && periodObj) {
-    const visibleGeos = periodObj.rows
-      .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
-      .map((r) => r.geo);
-    if (state.focusGeo && !visibleGeos.includes(state.focusGeo)) {
-      state.focusGeo = "";
-    }
+  const visibleGeos = (periodObj?.rows || [])
+    .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
+    .map((r) => r.geo);
+  if (state.focusGeo && !visibleGeos.includes(state.focusGeo)) state.focusGeo = "";
+  if (focusSel) {
     focusSel.innerHTML = `<option value="">All (none highlighted)</option>`;
     for (const g of visibleGeos) {
       const opt = document.createElement("option");
@@ -275,6 +309,7 @@ const callbacks = {
 function renderAll() {
   syncControlsFromState();
   writeHashState();
+  resetShareFeedback();
   renderMastheadAndDownloads();
   renderKpiRibbon();
 
@@ -505,6 +540,7 @@ async function init() {
 
     wireEvents();
     renderAll();
+    wireShareLink();
   } catch (err) {
     const sub = document.getElementById("subtitle");
     if (sub) sub.textContent = `Error loading dashboard data: ${err.message}`;

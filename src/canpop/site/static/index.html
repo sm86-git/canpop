@@ -42,7 +42,14 @@
           Where Canada is growing, shrinking &amp; why &nbsp;|&nbsp; Loading Statistics Canada data…
         </p>
       </div>
-      <div class="masthead-actions" id="download-links"></div>
+      <div class="masthead-tools">
+        <div class="masthead-actions">
+          <button type="button" id="btn-copy-view" class="dl-link" disabled>Copy view link</button>
+          <div class="masthead-actions" id="download-links"></div>
+        </div>
+        <p id="share-view-status" class="share-status" role="status"></p>
+        <input type="url" id="share-view-url" class="share-url" aria-label="Link to this view" readonly hidden />
+      </div>
     </header>
 
     <section class="control-bar" aria-label="Global dashboard controls">
