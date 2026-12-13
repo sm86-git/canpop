@@ -14,7 +14,8 @@ from PIL import Image
 from canpop.data import _read_statcan_csv as real_read_statcan_csv
 from canpop.data import ensure_dataset as real_ensure_dataset
 from canpop.datasets.alignment import resolve_secondary_year
-from canpop.site.build import _parse_phases, build_site, main as build_main
+from canpop.site.build import _load_core_frames, _parse_phases, build_site, export_balance_payload
+from canpop.site.build import main as build_main
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 JS_TEST_SCRIPT = Path(__file__).resolve().parent / "js_frontend_test.mjs"
@@ -305,3 +306,27 @@ def test_build_refuses_to_overwrite_unowned_preview(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError, match="preview.png"):
         build_site(DATA_DIR, tmp_path, phases={1})
     assert preview.read_bytes() == b"user preview"
+
+
+@pytest.mark.parametrize(("fault", "diagnostic"), [("mismatch", "births"), ("missing", "Canada")])
+def test_national_mismatch_blocks_export(fault, diagnostic):
+    components, population, churn = _load_core_frames(DATA_DIR)
+    period = "2025/2026"
+    national = (components["REF_DATE"] == period) & (components["GEO"] == "Canada")
+    if fault == "missing":
+        components = components.loc[~national]
+    else:
+        counts = components["Components of population growth"].isin(["Births", "Deaths"])
+        components.loc[national & counts, "VALUE"] += 1
+    with pytest.raises(ValueError, match=f"{period}.*{diagnostic}"):
+        export_balance_payload(_frames=(components, population, churn))
+
+
+def test_national_coverage_across_territory_split():
+    balance = export_balance_payload(DATA_DIR)["by_period"]
+    before = {row["geo"] for row in balance["1990/1991"]["rows"]}
+    after = {row["geo"] for row in balance["1991/1992"]["rows"]}
+    assert before - after == {"Northwest Territories including Nunavut"}
+    assert after - before == {"Northwest Territories", "Nunavut"}
+    assert len(before) == 12
+    assert len(after) == 13
