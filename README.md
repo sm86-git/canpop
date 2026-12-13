@@ -122,7 +122,7 @@ uv run pytest -v -W error               # Strict warning-free test run across al
 
 ## Inspiration
 
-The flagship diverging stacked bar layout is visually inspired by the 50-state **"The Demographic Balance — Where America is growing, shrinking & why"** chart (U.S. Census Bureau Vintage 2025, *MapifyStats / States Demographics*) and the editorial data-journalism aesthetic of the **Financial Times** and **The Economist**—adapted for Canada using official Statistics Canada tables and extended into a 5-tab interactive dashboard.
+The flagship diverging stacked bar layout is visually inspired by the 50-state **"The Demographic Balance — Where America is growing, shrinking & why"** chart (U.S. Census Bureau Vintage 2025, *MapifyStats / States Demographics*)—adapted for Canada using official Statistics Canada tables and extended into a 5-tab interactive dashboard.
 
 ## License & Data Attribution
 
