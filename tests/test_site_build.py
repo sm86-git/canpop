@@ -12,9 +12,11 @@ import pytest
 from PIL import Image
 
 from canpop.data import _read_statcan_csv as real_read_statcan_csv
+from canpop.data import ensure_dataset as real_ensure_dataset
 from canpop.site.build import _parse_phases, build_site, main as build_main
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+JS_TEST_SCRIPT = Path(__file__).resolve().parent / "js_frontend_test.mjs"
 
 
 def test_build_site_all_phases_contract_and_payload_budget(tmp_path: Path) -> None:
@@ -79,29 +81,13 @@ def test_build_site_all_phases_contract_and_payload_budget(tmp_path: Path) -> No
             )
             assert res.returncode == 0, f"JS syntax error in {js_file.name}: {res.stderr}"
 
-        theme_uri = (tmp_path / "js/theme.js").resolve().as_uri()
-        js_probe = f"""
-import {{ resolveSecondaryYear, clampJumpPeriod, formatYearRange, mountPlot, fmtFixed }} from '{theme_uri}';
-const periods = ['1971/1972', '1985/1986', '2024/2025', '2025/2026'];
-if (clampJumpPeriod(2026, periods) !== '2025/2026') throw new Error('clampJumpPeriod failed for 2026');
-if (clampJumpPeriod(2024, periods) !== '2024/2025') throw new Error('clampJumpPeriod failed for exact');
-if (clampJumpPeriod(null, periods) !== null) throw new Error('clampJumpPeriod failed for null');
-const rEmpty = resolveSecondaryYear('2025/2026', [], 'start_year', 2);
-if (formatYearRange(rEmpty).includes('null')) throw new Error('formatYearRange printed null');
-if (fmtFixed(null, 1, '%') !== '—') throw new Error('fmtFixed null failed');
-let removed = 0, reacted = 0;
-globalThis.window = {{ Plotly: {{ react: () => {{ reacted++; }} }} }};
-const el = {{ querySelectorAll: (s) => s === '.empty-state' ? [{{ remove: () => {{ removed++; }} }}] : [] }};
-mountPlot(el, [], {{}});
-if (removed !== 1 || reacted !== 1) throw new Error('mountPlot empty-state cleanup failed');
-"""
         probe_res = subprocess.run(
-            [node_bin, "--input-type=module", "-e", js_probe],
+            [node_bin, str(JS_TEST_SCRIPT), str(tmp_path)],
             capture_output=True,
             text=True,
             check=False,
         )
-        assert probe_res.returncode == 0, f"JS probe failed: {probe_res.stderr}"
+        assert probe_res.returncode == 0, f"JS frontend test failed:\n{probe_res.stderr}\n{probe_res.stdout}"
 
 
 def test_build_site_single_pass_core_reads_and_cli_main(
@@ -146,6 +132,34 @@ def test_build_site_single_pass_core_reads_and_cli_main(
         )
     assert exc_port.value.code == 2
     assert not (tmp_path / "never_built").exists()
+
+
+def test_build_site_refresh_deduplicates_table_17100009(tmp_path: Path) -> None:
+    """With refresh=True across all 4 phases, Table 17-10-0009-01 is refreshed once, not twice."""
+    refresh_calls: list[str] = []
+
+    def tracking_ensure(table_id: str, data_dir: Path, refresh: bool = False, **kwargs):
+        if refresh:
+            refresh_calls.append(table_id)
+        # Serve from local cache without hitting live StatCan during test
+        return real_ensure_dataset(table_id, data_dir, refresh=False)
+
+    with (
+        patch("canpop.site.build.ensure_dataset", side_effect=tracking_ensure),
+        patch("canpop.datasets.migration.ensure_dataset", side_effect=tracking_ensure),
+        patch("canpop.datasets.economy.ensure_dataset", side_effect=tracking_ensure),
+        patch("canpop.datasets.social.ensure_dataset", side_effect=tracking_ensure),
+    ):
+        build_site(
+            data_dir=DATA_DIR,
+            out_dir=tmp_path / "dedup_site",
+            phases={1, 2, 3, 4},
+            refresh=True,
+            skip_pngs=True,
+        )
+
+    assert refresh_calls.count("17100009") == 1
+    assert len(refresh_calls) == len(set(refresh_calls)) == 13
 
 
 def test_build_site_cleans_stale_files_and_validates_phases(tmp_path: Path) -> None:

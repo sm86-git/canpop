@@ -102,7 +102,7 @@ uv run canpop-build-site --phases 1 --serve            # Fast Phase 1 build (use
 │   ├── datasets/                       # Alignment engine + Phase 2–4 StatCan parsers
 │   └── site/                           # `canpop-build-site` exporter + static Plotly.js frontend
 ├── output/                             # Flagship 250 DPI PNG charts
-└── tests/                              # 33 reconciliation, alignment, layout & site-build tests
+└── tests/                              # 39 reconciliation, alignment, layout, site-build & JS tests
 ```
 
 ---
