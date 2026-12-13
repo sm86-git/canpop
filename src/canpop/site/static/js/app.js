@@ -314,6 +314,8 @@ function renderAll() {
   renderKpiRibbon();
 
   if (state.tab === "balance") {
+    const [start, end] = parsePeriodYears(state.period);
+    document.getElementById("balance-period").textContent = `July 1, ${start} to July 1, ${end}.`;
     renderTabBalance(datasets.balance, state, callbacks);
   } else if (state.tab === "migration") {
     renderTabMigration(datasets.balance, datasets.migration, state, callbacks);
@@ -474,6 +476,11 @@ async function init() {
       throw new Error("Plotly.js failed to load from CDN. Check network access or ad-blocker settings.");
     }
     datasets.manifest = await fetchJson("data/manifest.json");
+    const built = datasets.manifest.built_at_utc;
+    for (const time of document.querySelectorAll(".build-time")) {
+      time.dateTime = built;
+      time.textContent = built.slice(0, 16).replace("T", " ") + " UTC";
+    }
     const files = datasets.manifest.files || {};
 
     const loaders = [fetchJson(files.balance.path).then((d) => { datasets.balance = d; })];

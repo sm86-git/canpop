@@ -369,6 +369,18 @@ button.dl-link {
   color: var(--text);
 }
 
+.source-note {
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-sec);
+}
+.source-note strong { display: block; }
+.source-note a { color: #215F79; text-underline-offset: 2px; }
+.source-note a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
 .card-sub {
   margin: 2px 0 0;
   font-size: 0.8rem;

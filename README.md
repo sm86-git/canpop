@@ -45,7 +45,11 @@ All 13 tables download directly from Statistics Canada's public CSV ZIP endpoint
 
 ---
 
+The ranked Balance table and the GDP comparison show the periods used, links to the underlying Statistics Canada tables and the dashboard build time in UTC. The build time records when the dashboard was generated. Each source has its own publication schedule.
+
 Use **Copy view link** to share the selected tab, period, jurisdiction scope, highlight, chart options, and table sort. The link opens that view using the dashboard's current published data. Statistics Canada revisions can change the values shown for the same period.
+
+See the [dashboard roadmap](docs/roadmap.md) for planned usability work and future features.
 
 ## Methodology & Checks
 

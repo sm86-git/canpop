@@ -22,6 +22,9 @@ import {
 } from "./theme.js";
 
 export function renderTabEconomy(balanceData, economyData, state, callbacks) {
+  const periodNote = document.getElementById("gdp-period");
+  periodNote.textContent = "";
+  document.getElementById("gdp-sources").hidden = !economyData;
   if (!economyData) {
     for (const id of ["badge-housing", "badge-afford", "badge-gdp"]) {
       setBadge(document.getElementById(id), "unavailable", "Not built");
@@ -45,7 +48,7 @@ export function renderTabEconomy(balanceData, economyData, state, callbacks) {
 
   renderHousingPanel(economyData.housing_starts, rows, balanceData.periods, state, callbacks);
   renderAffordPanel(economyData, rows, balanceData.periods, state, callbacks);
-  renderGdpPanel(economyData.gdp, balanceData, state, callbacks);
+  renderGdpPanel(economyData.gdp, balanceData, state, callbacks, periodNote);
 }
 
 function renderHousingPanel(housingData, rows, availablePeriods, state, callbacks) {
@@ -295,7 +298,7 @@ function renderAffordPanel(economyData, rows, availablePeriods, state, callbacks
   });
 }
 
-function renderGdpPanel(gdpData, balanceData, state, callbacks) {
+function renderGdpPanel(gdpData, balanceData, state, callbacks, periodNote) {
   const availablePeriods = balanceData.periods;
   const el = document.getElementById("chart-gdp");
   const badge = document.getElementById("badge-gdp");
@@ -346,6 +349,9 @@ function renderGdpPanel(gdpData, balanceData, state, callbacks) {
     return;
   }
 
+  const selected = period === state.period ? "" : `GDP lags the selected period (${state.period}). `;
+  periodNote.textContent = selected + `GDP per capita compares ${align.matchedYear} vs. ${align.matchedYear - 1}. ` +
+    `Population growth covers ${period} (July to July).`;
   setBadge(badge, align.status, `${period} · GDP ${align.badgeText}`);
 
   const trace = {

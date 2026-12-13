@@ -48,6 +48,27 @@ def browser():
             yield chromium
 
 
+def _check_sources(page, panel, manifest, tables):
+    from playwright.sync_api import expect
+
+    note = page.locator(f"#{panel}-sources")
+    timestamp = manifest["built_at_utc"]
+    expect(note.locator("time")).to_have_attribute("datetime", timestamp)
+    expect(note).to_contain_text(timestamp[:16].replace("T", " ") + " UTC")
+    expect(note).to_contain_text("Historical figures can change")
+    links = note.get_by_role("link")
+    expect(links).to_have_count(len(tables))
+    links.first.focus()
+    for index, table in enumerate(tables):
+        link = links.nth(index)
+        if index:
+            page.keyboard.press("Tab")
+        expect(link).to_be_focused()
+        expect(link).to_contain_text(table)
+        url = "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=" + table.replace("-", "")
+        expect(link).to_have_attribute("href", url)
+
+
 def _check_viewport(page):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), page.url
 
@@ -80,9 +101,21 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
                 "Annual Population Growth % (2024/2025)"
             )
             expect(page.locator("#badge-gdp")).to_contain_text("1 yr lag")
+            expect(page.locator("#gdp-period")).to_contain_text(
+                "GDP lags the selected period (2025/2026). GDP per capita compares 2025 vs. 2024. "
+                "Population growth covers 2024/2025 (July to July)."
+            )
+            _check_sources(page, "gdp", manifest, ["36-10-0222-01", "17-10-0009-01"])
             _check_viewport(page)
+            page.locator("#period-select").select_option("1971/1972")
+            expect(page.locator("#gdp-period")).to_be_empty()
+            expect(page.locator("#chart-gdp .empty-state")).to_be_visible()
         else:
             page.goto(url)
+            page.locator("#period-select").select_option("2024/2025")
+            expect(page.locator("#balance-period")).to_have_text("July 1, 2024 to July 1, 2025.")
+            _check_sources(page, "balance", manifest, ["17-10-0008-01", "17-10-0009-01", "17-10-0021-01"])
+            page.locator("#period-select").select_option(manifest["latest_period"])
             for tab, chart in TABS.items():
                 page.locator(f"#tab-{tab}").click()
                 expect(page.locator(f"#chart-{chart} .main-svg").first).to_be_visible()

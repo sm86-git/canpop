@@ -133,7 +133,7 @@
             <div class="card-header">
               <div>
                 <h2>Ranked Summary Table</h2>
-                <p class="card-sub">Click column headers to sort; click a row to focus.</p>
+                <p class="card-sub"><strong id="balance-period"></strong> Select a column to sort or a row to highlight.</p>
               </div>
             </div>
             <div class="table-wrap">
@@ -151,6 +151,13 @@
                 </thead>
                 <tbody id="balance-tbody"></tbody>
               </table>
+            </div>
+            <div class="source-note" id="balance-sources">
+              <strong>Statistics Canada</strong>
+              <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710000801">Growth components (17-10-0008-01)</a> ·
+              <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710000901">Population (17-10-0009-01)</a> ·
+              <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710002101">Interprovincial migration (17-10-0021-01)</a>
+              <div>Dashboard built <time class="build-time"></time>. Historical figures can change when Statistics Canada revises its estimates.</div>
             </div>
           </article>
         </div>
@@ -260,11 +267,17 @@
           <div class="card-header">
             <div>
               <h2>Population Growth vs. Real GDP per Capita Growth</h2>
-              <p class="card-sub">Both axes use the July-to-July population change ending in the GDP year. When GDP lags, both axes move back together. Chained 2017 dollar levels are not directly comparable across provinces.</p>
+              <p class="card-sub"><strong id="gdp-period"></strong> We divide each year’s real GDP by its July 1 population. Chained 2017 dollar levels are not directly comparable across provinces.</p>
             </div>
             <span class="badge" id="badge-gdp">Loading…</span>
           </div>
           <div id="chart-gdp" class="chart-box chart-med"></div>
+          <div class="source-note" id="gdp-sources">
+            <strong>Statistics Canada</strong>
+            <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=3610022201">Real GDP (36-10-0222-01)</a> ·
+            <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710000901">Population (17-10-0009-01)</a>
+            <div>Dashboard built <time class="build-time"></time>. Historical figures can change when Statistics Canada revises its estimates.</div>
+          </div>
         </article>
       </section>
 
