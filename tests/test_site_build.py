@@ -13,6 +13,7 @@ from PIL import Image
 
 from canpop.data import _read_statcan_csv as real_read_statcan_csv
 from canpop.data import ensure_dataset as real_ensure_dataset
+from canpop.datasets.alignment import resolve_secondary_year
 from canpop.site.build import _parse_phases, build_site, main as build_main
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -32,6 +33,12 @@ def test_build_site_all_phases_contract_and_payload_budget(tmp_path: Path) -> No
     assert manifest["included_phases"] == [1, 2, 3, 4]
     # Total gzipped JSON payload must stay well under 600 KB budget
     assert int(manifest["total_json_gzip_bytes"]) < 600_000
+    # Build provenance records SHA-256 hashes for all 13 StatCan ZIP archives
+    source_zips = manifest["source_zips"]
+    assert len(source_zips) == 13
+    for meta in source_zips.values():
+        assert len(str(meta["sha256"])) == 64
+        assert int(meta["bytes"]) > 0
 
     # Required static assets exist
     for rel in (
@@ -82,8 +89,33 @@ def test_build_site_all_phases_contract_and_payload_budget(tmp_path: Path) -> No
             )
             assert res.returncode == 0, f"JS syntax error in {js_file.name}: {res.stderr}"
 
+        # Generate shared Python -> JS alignment parity vectors
+        parity_cases = [
+            ("2025/2026", [2015, 2020, 2024, 2025], "start_year", 2),
+            ("2025/2026", [2015, 2020, 2024, 2025], "end_year", 2),
+            ("2024/2025", [1982, 2024, 2025], "end_year", 2),
+            ("2025/2026", [2015, 2020, 2023], "start_year", 2),
+            ("2025/2026", [2015, 2020, 2022], "start_year", 2),
+            ("2025/2026", [2015, 2020, 2024], "start_year", 0),
+            ("1985/1986", [1991, 2025], "start_year", 2),
+            ("2025/2026", [], "start_year", 2),
+            ("2025/2026", [2020, 2023], "end_year", 3),
+        ]
+        vectors = [
+            {
+                "period": p,
+                "years": yrs,
+                "target_mode": mode,
+                "max_lag": lag,
+                "expected": resolve_secondary_year(p, yrs, mode, lag).to_dict(),
+            }
+            for p, yrs, mode, lag in parity_cases
+        ]
+        vectors_path = tmp_path / "alignment_vectors.json"
+        vectors_path.write_text(json.dumps(vectors), encoding="utf-8")
+
         probe_res = subprocess.run(
-            [node_bin, str(JS_TEST_SCRIPT), str(tmp_path)],
+            [node_bin, str(JS_TEST_SCRIPT), str(tmp_path), str(vectors_path)],
             capture_output=True,
             text=True,
             check=False,
@@ -174,6 +206,29 @@ def test_build_site_cleans_stale_files_and_validates_phases(tmp_path: Path) -> N
     manifest = build_site(data_dir=DATA_DIR, out_dir=out_dir, phases={1}, skip_pngs=True)
     assert manifest["included_phases"] == [1]
     assert set(manifest["files"].keys()) == {"balance"}
+    assert set(manifest["source_zips"].keys()) == {"17100008", "17100009", "17100021"}
+    # Default build ships zero third-party analytics beacons
+    assert "cloudflareinsights.com" not in (out_dir / "index.html").read_text(encoding="utf-8")
+
+    # Opt-in Cloudflare token injects defer script cleanly; malformed token raises ValueError
+    build_site(
+        data_dir=DATA_DIR,
+        out_dir=out_dir,
+        phases={1},
+        skip_pngs=True,
+        cf_analytics_token="48c097c2caf44b86917de8e48c817e6f",
+    )
+    cf_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert '<script defer src="https://static.cloudflareinsights.com/beacon.min.js"' in cf_html
+    assert "48c097c2caf44b86917de8e48c817e6f" in cf_html
+    with pytest.raises(ValueError, match="Invalid Cloudflare Web Analytics token"):
+        build_site(
+            data_dir=DATA_DIR,
+            out_dir=out_dir,
+            phases={1},
+            skip_pngs=True,
+            cf_analytics_token="bad-token!",
+        )
     assert (out_dir / "data/balance.json").exists()
     assert not (out_dir / "data/migration.json").exists()
     assert not (out_dir / "data/economy.json").exists()

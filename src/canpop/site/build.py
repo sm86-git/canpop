@@ -6,9 +6,11 @@ import argparse
 from datetime import datetime, timezone
 from functools import partial
 import gzip
+import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -34,6 +36,38 @@ from canpop.datasets.social import export_social_payload
 
 STATIC_SRC_DIR = Path(__file__).resolve().parent / "static"
 JULY_DATE_RE = re.compile(r"^(\d{4})-07(?:-01)?$")
+PHASE_TABLES: dict[int, tuple[str, ...]] = {
+    1: ("17100008", "17100009", "17100021"),
+    2: ("17100022", "17100121"),
+    3: ("34100135", "18100005", "36100222", "11100190"),
+    4: ("17100005", "13100418", "35100026", "13100905"),
+}
+
+
+def _collect_source_provenance(
+    data_dir: Path, active_phases: set[int]
+) -> dict[str, dict[str, object]]:
+    """Record SHA-256 hashes, byte sizes, and mtimes of cached StatCan source ZIPs."""
+    provenance: dict[str, dict[str, object]] = {}
+    for phase in sorted(active_phases):
+        for table_id in PHASE_TABLES[phase]:
+            zip_path = data_dir / f"{table_id}-eng.zip"
+            if not zip_path.exists():
+                continue
+            h = hashlib.sha256()
+            with zip_path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    h.update(chunk)
+            st = zip_path.stat()
+            provenance[table_id] = {
+                "file": zip_path.name,
+                "bytes": st.st_size,
+                "sha256": h.hexdigest(),
+                "mtime_utc": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
+            }
+    return provenance
 
 
 def _clean_float(val: object, digits: int = 3) -> float | None:
@@ -195,6 +229,7 @@ def build_site(
     phases: set[int] | None = None,
     refresh: bool = False,
     skip_pngs: bool = False,
+    cf_analytics_token: str | None = None,
 ) -> dict[str, object]:
     """Build the complete static GitHub Pages bundle in out_dir and return its manifest."""
     active_phases = {1, 2, 3, 4} if phases is None else set(phases)
@@ -214,6 +249,22 @@ def build_site(
             f"Static frontend assets directory missing at {STATIC_SRC_DIR}."
         )
     shutil.copytree(STATIC_SRC_DIR, out_path, dirs_exist_ok=True)
+
+    # Inject optional Cloudflare Web Analytics beacon only when token is explicitly provided
+    token = (cf_analytics_token or "").strip()
+    if token:
+        if not re.fullmatch(r"[0-9a-fA-F]{16,64}", token):
+            raise ValueError("Invalid Cloudflare Web Analytics token format.")
+        index_path = out_path / "index.html"
+        html = index_path.read_text(encoding="utf-8")
+        beacon = (
+            "  <!-- Cloudflare Web Analytics -->\n"
+            f'  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" '
+            f'data-cf-beacon=\'{{"token": "{token}"}}\'></script>\n'
+            "  <!-- End Cloudflare Web Analytics -->\n"
+            "</body>"
+        )
+        index_path.write_text(html.replace("</body>", beacon, 1), encoding="utf-8")
 
     data_out = out_path / "data"
     data_out.mkdir(parents=True, exist_ok=True)
@@ -292,6 +343,7 @@ def build_site(
         downloads_meta["territories_churn_png"] = f"downloads/{terr_png}"
 
     total_gz = sum(int(v["gzip_bytes"]) for v in files_meta.values())
+    source_zips = _collect_source_provenance(data_path, active_phases)
     manifest: dict[str, object] = {
         "schema_version": 1,
         "built_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -299,6 +351,7 @@ def build_site(
         "included_phases": sorted(active_phases),
         "files": files_meta,
         "total_json_gzip_bytes": total_gz,
+        "source_zips": source_zips,
         "downloads": downloads_meta,
     }
     _write_strict_json(data_out / "manifest.json", manifest)
@@ -368,6 +421,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip rendering flagship 250 DPI print PNG downloads.",
     )
     parser.add_argument(
+        "--cf-analytics-token",
+        default=None,
+        help="Optional Cloudflare Web Analytics token (defaults to CANPOP_CF_ANALYTICS_TOKEN env var).",
+    )
+    parser.add_argument(
         "--serve",
         action="store_true",
         help="Start a local HTTP preview server after building.",
@@ -393,6 +451,11 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
+    cf_token = (
+        args.cf_analytics_token
+        if args.cf_analytics_token is not None
+        else os.environ.get("CANPOP_CF_ANALYTICS_TOKEN")
+    )
     try:
         manifest = build_site(
             data_dir=args.data_dir,
@@ -400,6 +463,7 @@ def main(argv: list[str] | None = None) -> int:
             phases=phases,
             refresh=args.refresh,
             skip_pngs=args.skip_pngs,
+            cf_analytics_token=cf_token,
         )
     except ValueError as exc:
         parser.error(str(exc))
