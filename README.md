@@ -5,7 +5,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1B222A?style=flat)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-C87D44?style=flat)](LICENSE)
 
-**Live interactive 4-tab dashboard:** **[https://sm86-git.github.io/canpop/](https://sm86-git.github.io/canpop/)**
+**Live interactive 5-tab dashboard:** **[https://sm86-git.github.io/canpop/](https://sm86-git.github.io/canpop/)**
 
 Publication-grade **250 DPI diverging stacked bar charts** and a **zero-server static multi-panel dashboard** built directly from official Statistics Canada CSV tables—no API keys, exact single-person reconciliation across 55 years (`1971/1972`–`2025/2026`), and automatic monthly GitHub Pages refreshes.
 
@@ -42,6 +42,7 @@ All 13 tables download directly from Statistics Canada's public CSV ZIP endpoint
 | **2. Corridors & Permit Mix** | Origin→Destination net heatmap & bilateral bars, gross mobility vs. churn quadrant, quarterly NPR permit mix | `17-10-0022-01`, `17-10-0121-01` | Corridors `1971/1972`–`2025/2026`; NPR permits `2021`–`2026` |
 | **3. Housing & Economy** | Housing starts vs. implied household demand (`ΔPop ÷ 2.4`), Shelter CPI / median after-tax income vs. domestic migration, Real GDP per capita YoY vs. pop growth | `34-10-0135-01`, `18-10-0005-01`, `36-10-0222-01`, `11-10-0190-01` | Housing exact 4Q Jul–Jun; CPI `1980`–`2025`; GDP `1982`–`2025`; Income `1976`–`2024` (auto lag badge) |
 | **4. Age, Crime & Health** | `65+` share & TFR vs. natural change, Overall & Violent Crime Severity Index, `% without regular healthcare provider` vs. aging & growth | `17-10-0005-01`, `13-10-0418-01`, `35-10-0026-01`, `13-10-0905-01` | Age `1971`–`2026`; TFR `1991`–`2025`; CSI `1998`–`2025`; CCHS Health `2015`–`2024` (auto lag badge) |
+| **5. Structural Signals** | Rolling 4-year cumulative housing surplus/backlog, 55-year working-age (`15–64`) per senior (`65+`) support ratio, Real GDP/capita dilution & rebound trajectory, 100%-stacked NPR permit mix | Derived client-side from Tabs 1–4 (zero extra payload) | Full rolling 4-yr & 55-yr windows (`1971`–`2026`) |
 
 ---
 
@@ -121,7 +122,7 @@ uv run pytest -v -W error               # Strict warning-free test run across al
 
 ## Inspiration
 
-The flagship diverging stacked bar layout is visually inspired by the 50-state **"The Demographic Balance — Where America is growing, shrinking & why"** chart (U.S. Census Bureau Vintage 2025, *MapifyStats / States Demographics*) and the editorial data-journalism aesthetic of the **Financial Times** and **The Economist**—adapted for Canada using official Statistics Canada tables and extended into a 4-tab interactive dashboard.
+The flagship diverging stacked bar layout is visually inspired by the 50-state **"The Demographic Balance — Where America is growing, shrinking & why"** chart (U.S. Census Bureau Vintage 2025, *MapifyStats / States Demographics*) and the editorial data-journalism aesthetic of the **Financial Times** and **The Economist**—adapted for Canada using official Statistics Canada tables and extended into a 5-tab interactive dashboard.
 
 ## License & Data Attribution
 

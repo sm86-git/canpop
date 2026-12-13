@@ -44,6 +44,7 @@ def test_build_site_all_phases_contract_and_payload_budget(tmp_path: Path) -> No
         "js/tab_migration.js",
         "js/tab_economy.js",
         "js/tab_social.js",
+        "js/tab_signals.js",
         "data/manifest.json",
         "data/balance.json",
         "data/migration.json",

@@ -120,6 +120,15 @@ const requiredIds = [
   "badge-crime",
   "chart-health",
   "badge-health",
+  "chart-housing-backlog",
+  "badge-housing-backlog",
+  "housing-backlog-title",
+  "chart-support-ratio",
+  "badge-support-ratio",
+  "chart-gdp-trajectory",
+  "badge-gdp-trajectory",
+  "chart-npr-share",
+  "badge-npr-share",
 ];
 for (const id of requiredIds) {
   elements.set(id, new FakeElement("div", id));
@@ -150,6 +159,7 @@ const { renderTabBalance } = await importMod("tab_balance.js");
 const { renderTabMigration } = await importMod("tab_migration.js");
 const { renderTabEconomy } = await importMod("tab_economy.js");
 const { renderTabSocial } = await importMod("tab_social.js");
+const { renderTabSignals } = await importMod("tab_signals.js");
 
 const readJson = (rel) =>
   JSON.parse(fs.readFileSync(path.join(siteDir, "data", rel), "utf8"));
@@ -174,6 +184,8 @@ const baseState = {
   trendWindow: "recent",
   corridorView: "heatmap",
   affordMetric: "cpi",
+  backlogMode: "units",
+  gdpTrendWindow: "recent",
   tableSort: { key: "rank", dir: "asc" },
 };
 const noopCallbacks = { onToggleFocus: () => {}, onJumpPeriod: () => {} };
@@ -185,6 +197,16 @@ for (const id of ["badge-housing", "badge-afford", "badge-gdp"]) {
 }
 renderTabSocial(balance, null, baseState, noopCallbacks);
 for (const id of ["badge-age", "badge-crime", "badge-health"]) {
+  assert.equal(elements.get(id).textContent, "Not built", `${id} should be Not built`);
+  assert.ok(elements.get(id).className.includes("badge-unavailable"));
+}
+renderTabSignals(balance, null, null, null, baseState, noopCallbacks);
+for (const id of [
+  "badge-housing-backlog",
+  "badge-support-ratio",
+  "badge-gdp-trajectory",
+  "badge-npr-share",
+]) {
   assert.equal(elements.get(id).textContent, "Not built", `${id} should be Not built`);
   assert.ok(elements.get(id).className.includes("badge-unavailable"));
 }
@@ -223,7 +245,19 @@ assert.ok(
 );
 assert.equal(ageCall95.traces[1].name, "TFR unavailable");
 
-// 5. Full 55-period × 4-tab × 2-scope sweep: zero runtime TypeErrors
+// 5. Tab 5 spot checks on 2025/2026 & 1971/1972 (insufficient 4-yr window -> clean empty-state -> recovers cleanly)
+renderTabSignals(balance, migration, economy, social, { ...baseState, period: "1971/1972" }, noopCallbacks);
+assert.equal(elements.get("chart-housing-backlog").querySelectorAll(".empty-state").length, 1);
+assert.equal(elements.get("chart-npr-share").querySelectorAll(".empty-state").length, 1);
+
+renderTabSignals(balance, migration, economy, social, baseState, noopCallbacks);
+assert.equal(elements.get("chart-housing-backlog").querySelectorAll(".empty-state").length, 0);
+assert.equal(elements.get("chart-npr-share").querySelectorAll(".empty-state").length, 0);
+const nprShareCall = plotCalls.get("chart-npr-share");
+assert.equal(nprShareCall.traces.length, 4);
+assert.equal(nprShareCall.traces[0].y[0], "Quebec", "Quebec should rank #1 in Asylum share of NPRs");
+
+// 6. Full 55-period × 5-tab × 2-scope sweep: zero runtime TypeErrors
 let renders = 0;
 for (const period of balance.periods) {
   for (const includeTerritories of [false, true]) {
@@ -234,7 +268,9 @@ for (const period of balance.periods) {
     renderTabEconomy(balance, economy, { ...s, affordMetric: "cpi" }, noopCallbacks);
     renderTabEconomy(balance, economy, { ...s, affordMetric: "income" }, noopCallbacks);
     renderTabSocial(balance, social, s, noopCallbacks);
-    renders += 6;
+    renderTabSignals(balance, migration, economy, social, { ...s, backlogMode: "units" }, noopCallbacks);
+    renderTabSignals(balance, migration, economy, social, { ...s, backlogMode: "ratio" }, noopCallbacks);
+    renders += 8;
   }
 }
 
