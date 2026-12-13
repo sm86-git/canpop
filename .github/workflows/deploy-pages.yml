@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: ["main"]
   workflow_dispatch:
+    inputs:
+      first_release:
+        description: Start a baseline if this repository has never deployed Pages
+        type: boolean
+        default: false
   schedule:
     # Auto-refresh monthly (1st of month at 12:00 UTC) for new StatCan releases
     # Note: GitHub disables scheduled workflows on public repos after 60 days without commits.
@@ -15,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: "pages"
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.number) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -23,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -46,8 +52,46 @@ jobs:
       - name: Run full verification test suite
         run: uv run pytest -v -W error
 
+      - name: Check revisions against the last successful deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANPOP_FIRST_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.first_release }}
+        run: |
+          bash scripts/download-pages-baseline.sh "$GITHUB_REPOSITORY" previous "$GITHUB_RUN_ID"
+          if [[ -d previous/site/data ]]; then
+            baseline=(--previous previous/site/data)
+          else
+            baseline=(--first-release)
+          fi
+          uv run --frozen python -m canpop.site.revisions "${baseline[@]}" --current site/data --out reports
+          cat reports/revisions.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Chromium
+        run: uv run --frozen python -m playwright install --with-deps chromium
+
+      - name: Verify the Pages bundle in Chromium
+        env:
+          CANPOP_BROWSER_ARTIFACTS: browser-failures
+        run: uv run --frozen pytest -q -W error -m browser tests/browser
+
+      - name: Upload browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-failures
+          path: browser-failures/
+          if-no-files-found: ignore
+
+      - name: Upload revision report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: canpop-revisions
+          path: reports/
+          overwrite: true
+          if-no-files-found: error
+
       - name: Upload Pages artifact
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: "site"
@@ -73,7 +117,7 @@ jobs:
         run: uv run pytest -v -W error tests/test_alignment.py tests/test_datasets.py -k "alignment or validation_and_year_gap_guards"
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -81,11 +125,30 @@ jobs:
     needs: build
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     steps:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+
+      - name: Assemble recovery artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p recovery
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name github-pages --dir recovery
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name canpop-revisions --dir recovery/reports
+          mv recovery/artifact.tar recovery/site.tar
+          (cd recovery && shasum -a 256 site.tar > site.tar.sha256)
+
+      - name: Retain recoverable site bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: canpop-release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: recovery/
+          retention-days: 90
+          if-no-files-found: error
 
       - name: Deploy to GitHub Pages
         id: deployment
