@@ -6,7 +6,7 @@
   <title>The Canadian Demographic Balance — Interactive Dashboard</title>
   <meta
     name="description"
-    content="Interactive 4-tab Canadian Demographic Balance dashboard reconciled from 13 official Statistics Canada tables: population components, interprovincial corridors, NPR permits, housing, GDP per capita, crime severity, and healthcare access."
+    content="Interactive 5-tab Canadian Demographic Balance dashboard reconciled from 13 official Statistics Canada tables: population components, interprovincial corridors, NPR permits, housing, GDP per capita, crime severity, healthcare access, and structural signals."
   />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="The Canadian Demographic Balance — Interactive Dashboard" />
@@ -101,6 +101,9 @@
       </button>
       <button type="button" id="tab-social" class="tab-btn" role="tab" data-tab="social" aria-controls="panel-social" aria-selected="false">
         4. Age, Crime &amp; Health
+      </button>
+      <button type="button" id="tab-signals" class="tab-btn" role="tab" data-tab="signals" aria-controls="panel-signals" aria-selected="false">
+        5. Structural Signals
       </button>
     </nav>
 
@@ -294,6 +297,69 @@
           </div>
           <div id="chart-health" class="chart-box chart-med"></div>
         </article>
+      </section>
+
+      <!-- TAB 5: STRUCTURAL SIGNALS (SECOND-ORDER MULTI-YEAR ANALYTICS) -->
+      <section class="tab-panel" id="panel-signals" role="tabpanel" aria-labelledby="tab-signals" data-tab-panel="signals">
+        <div class="grid-two">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="housing-backlog-title">Rolling 4-Year Cumulative Housing Balance</h2>
+                <p class="card-sub">4-year housing starts vs. implied household demand (ΣΔPop ÷ 2.4) — exposes multi-year backlogs behind single-year numbers.</p>
+              </div>
+              <div class="header-right">
+                <div class="segmented segmented-sm">
+                  <button type="button" id="btn-backlog-units" class="seg-btn active" aria-pressed="true">Units Gap</button>
+                  <button type="button" id="btn-backlog-ratio" class="seg-btn" aria-pressed="false">Coverage ×</button>
+                </div>
+                <span class="badge" id="badge-housing-backlog">Loading…</span>
+              </div>
+            </div>
+            <div id="chart-housing-backlog" class="chart-box chart-med"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>55-Year Working-Age Support Ratio (Taxpayer Cushion)</h2>
+                <p class="card-sub">Working-age residents (15–64) per senior (65+) from 1971 to 2026 — measures provincial healthcare &amp; fiscal pressure.</p>
+              </div>
+              <span class="badge" id="badge-support-ratio">Loading…</span>
+            </div>
+            <div id="chart-support-ratio" class="chart-box chart-med"></div>
+          </article>
+        </div>
+
+        <div class="grid-two">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Real GDP per Capita Dilution vs. Rebound</h2>
+                <p class="card-sub">Tracks annual Chained (2017 $) real GDP per capita YoY % — shows the 2023–2024 dilution dip and 2025 rebound.</p>
+              </div>
+              <div class="header-right">
+                <div class="segmented segmented-sm">
+                  <button type="button" id="btn-gdp-recent" class="seg-btn active" aria-pressed="true">2015–2025</button>
+                  <button type="button" id="btn-gdp-all" class="seg-btn" aria-pressed="false">1982–2025</button>
+                </div>
+                <span class="badge" id="badge-gdp-trajectory">Loading…</span>
+              </div>
+            </div>
+            <div id="chart-gdp-trajectory" class="chart-box chart-med"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>NPR Permit Composition Share (% of Total NPRs)</h2>
+                <p class="card-sub">100%-normalized permit mix ranked by Asylum &amp; Protected-Person share — spotlights municipal vs. university exposure.</p>
+              </div>
+              <span class="badge" id="badge-npr-share">Loading…</span>
+            </div>
+            <div id="chart-npr-share" class="chart-box chart-med"></div>
+          </article>
+        </div>
       </section>
     </main>
 

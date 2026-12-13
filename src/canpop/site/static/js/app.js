@@ -8,8 +8,9 @@ import { renderTabBalance } from "./tab_balance.js";
 import { renderTabMigration } from "./tab_migration.js";
 import { renderTabEconomy } from "./tab_economy.js";
 import { renderTabSocial } from "./tab_social.js";
+import { renderTabSignals } from "./tab_signals.js";
 
-const VALID_TABS = new Set(["balance", "migration", "economy", "social"]);
+const VALID_TABS = new Set(["balance", "migration", "economy", "social", "signals"]);
 
 const state = {
   tab: "balance",
@@ -20,6 +21,8 @@ const state = {
   trendWindow: "recent",
   corridorView: "heatmap",
   affordMetric: "cpi",
+  backlogMode: "units",
+  gdpTrendWindow: "recent",
   tableSort: { key: "rank", dir: "asc" },
 };
 
@@ -217,6 +220,10 @@ function syncControlsFromState() {
   setPressed("btn-corridor-bars", state.corridorView === "bars");
   setPressed("btn-afford-cpi", state.affordMetric === "cpi");
   setPressed("btn-afford-income", state.affordMetric === "income");
+  setPressed("btn-backlog-units", state.backlogMode === "units");
+  setPressed("btn-backlog-ratio", state.backlogMode === "ratio");
+  setPressed("btn-gdp-recent", state.gdpTrendWindow === "recent");
+  setPressed("btn-gdp-all", state.gdpTrendWindow === "all");
 
   // Populate focus jurisdiction selector for current period + scope
   const focusSel = document.getElementById("focus-select");
@@ -279,6 +286,15 @@ function renderAll() {
     renderTabEconomy(datasets.balance, datasets.economy, state, callbacks);
   } else if (state.tab === "social") {
     renderTabSocial(datasets.balance, datasets.social, state, callbacks);
+  } else if (state.tab === "signals") {
+    renderTabSignals(
+      datasets.balance,
+      datasets.migration,
+      datasets.economy,
+      datasets.social,
+      state,
+      callbacks
+    );
   }
 }
 
@@ -373,6 +389,22 @@ function wireEvents() {
     state.affordMetric = "income";
     renderAll();
   });
+  document.getElementById("btn-backlog-units")?.addEventListener("click", () => {
+    state.backlogMode = "units";
+    renderAll();
+  });
+  document.getElementById("btn-backlog-ratio")?.addEventListener("click", () => {
+    state.backlogMode = "ratio";
+    renderAll();
+  });
+  document.getElementById("btn-gdp-recent")?.addEventListener("click", () => {
+    state.gdpTrendWindow = "recent";
+    renderAll();
+  });
+  document.getElementById("btn-gdp-all")?.addEventListener("click", () => {
+    state.gdpTrendWindow = "all";
+    renderAll();
+  });
 
   // Sync on browser back/forward hash navigation
   window.addEventListener("hashchange", () => {
@@ -435,6 +467,15 @@ async function init() {
     if (recentBtn) recentBtn.textContent = `2015–${latestEndYear}`;
     const allBtn = document.getElementById("btn-trend-all");
     if (allBtn) allBtn.textContent = `${earliestStartYear}–${latestEndYear}`;
+    if (datasets.economy?.gdp?.years?.length) {
+      const gdpYears = datasets.economy.gdp.years;
+      const gMin = gdpYears[0];
+      const gMax = gdpYears[gdpYears.length - 1];
+      const gRec = document.getElementById("btn-gdp-recent");
+      if (gRec) gRec.textContent = `2015–${gMax}`;
+      const gAll = document.getElementById("btn-gdp-all");
+      if (gAll) gAll.textContent = `${gMin}–${gMax}`;
+    }
 
     const sel = document.getElementById("period-select");
     const slider = document.getElementById("period-slider");
