@@ -57,7 +57,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CANPOP_FIRST_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.first_release }}
         run: |
-          bash scripts/download-pages-baseline.sh "$GITHUB_REPOSITORY" previous "$GITHUB_RUN_ID"
+          bash scripts/download-pages-baseline.sh "$GITHUB_REPOSITORY" previous "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
           if [[ -d previous/site/data ]]; then
             baseline=(--previous previous/site/data)
           else
@@ -117,12 +117,15 @@ jobs:
         run: uv run pytest -v -W error tests/test_alignment.py tests/test_datasets.py -k "alignment or validation_and_year_gap_guards"
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && needs.build.result == 'success'
+      && (needs.test-py311.result == 'success' || needs.test-py311.result == 'skipped')
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, test-py311]
     permissions:
       contents: read
       actions: read

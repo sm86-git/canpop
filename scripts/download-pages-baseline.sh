@@ -5,18 +5,22 @@ set -euo pipefail
 repo=${1:?Pass owner/repo}
 target=${2:?Pass an empty output directory}
 current_run=${3:-0}
+current_attempt=${4:-0}
 
-runs=$(gh run list --repo "$repo" --workflow deploy-pages.yml --branch main \
-  --limit 50 --json databaseId,headSha,updatedAt --jq '.[] | [.databaseId, .headSha, .updatedAt] | @tsv')
+runs=$(gh api --paginate "repos/$repo/actions/workflows/deploy-pages.yml/runs?branch=main&per_page=100" \
+  --jq '.workflow_runs[] | [.id, .head_sha, .updated_at] | @tsv')
 selected=
 while IFS=$'\t' read -r id sha updated; do
-  [[ -n "$id" && "$id" != "$current_run" ]] || continue
+  [[ -n "$id" ]] || continue
   [[ -z "$selected" || "$updated" > "$selected" ]] || continue
   deployments=$(gh api --paginate "repos/$repo/actions/runs/$id/jobs?filter=all&per_page=100" \
     --jq '.jobs[] | select(.name == "deploy" and .conclusion == "success") |
           [.completed_at, .run_attempt] | @tsv')
   while IFS=$'\t' read -r completed attempt; do
     [[ -n "$completed" ]] || continue
+    if [[ "$id" == "$current_run" ]] && (( attempt >= current_attempt )); then
+      continue
+    fi
     if [[ -z "$selected" || "$completed" > "$selected" ]]; then
       selected=$completed
       baseline_run=$id

@@ -87,6 +87,11 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
                 page.locator(f"#tab-{tab}").click()
                 expect(page.locator(f"#chart-{chart} .main-svg").first).to_be_visible()
                 _check_viewport(page)
+            if width == 390:
+                page.locator("#tab-balance").click()
+                table = page.locator(".table-wrap")
+                assert table.evaluate("(el) => el.scrollWidth > el.clientWidth")
+                page.locator("#tab-signals").click()
             page.locator("#period-select").select_option("1971/1972")
             expect(page.locator("#chart-housing-backlog .empty-state")).to_be_visible()
             for link in page.locator("#download-links a").all():
