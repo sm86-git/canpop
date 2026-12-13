@@ -49,6 +49,8 @@ The ranked Balance table and the GDP comparison show the periods used, links to 
 
 Use **Copy view link** to share the selected tab, period, jurisdiction scope, highlight, chart options, and table sort. The link opens that view using the dashboard's current published data. Statistics Canada revisions can change the values shown for the same period.
 
+See the [dashboard roadmap](docs/roadmap.md) for planned usability work and future features.
+
 ## Methodology & Checks
 
 - **Parser-to-Table Accounting Parity:** For every province, territory, and Canada total across all 55 annual periods (1971/1972–2025/2026), the pipeline asserts that parsed components from Table `17-10-0008-01` sum to the July-to-July population change in Table `17-10-0009-01` (this verifies parser and join accuracy; it does not independently validate Statistics Canada's underlying postcensal estimates):
