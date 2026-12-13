@@ -27,10 +27,10 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
         with:
-          version: "latest"
+          version: "0.12.5"
 
       - name: Install Python 3.12 and dependencies
-        run: uv sync --python 3.12 --extra dev
+        run: uv sync --frozen --python 3.12 --extra dev
 
       - name: Build static site with fresh Statistics Canada data
         run: uv run canpop-build-site --phases 1-4 --refresh --out-dir site

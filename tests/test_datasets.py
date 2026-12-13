@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from canpop.data import PROVINCES, load_demographic_balance
+from canpop.data import PROVINCES, _build_demographic_balance_from_frames
 from canpop.datasets.alignment import resolve_secondary_year
 from canpop.datasets.economy import (
+    _round_or_none as econ_round_or_none,
     export_economy_payload,
     load_cpi_yoy,
     load_housing_starts_by_period,
@@ -20,23 +21,32 @@ from canpop.datasets.migration import (
     load_origin_destination_all,
 )
 from canpop.datasets.social import (
+    _round_or_none as social_round_or_none,
     export_social_payload,
     load_age_structure,
     load_crime_severity,
     load_fertility_rate,
     load_health_access,
 )
+from canpop.site.build import _load_core_frames
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
 def test_origin_destination_reconciles_to_table_08_across_all_55_periods() -> None:
     od = load_origin_destination_all(data_dir=DATA_DIR)
-    assert len(od["period"].unique()) >= 55
+    periods = sorted(od["period"].unique().tolist())
+    assert len(periods) >= 55
 
-    # Check representative periods across pre-1991, intercensal, and latest
-    for period in ("1971/1972", "1985/1986", "2003/2004", "2019/2020", "2025/2026"):
-        ds = load_demographic_balance(period, data_dir=DATA_DIR, include_territories=True)
+    comp_df, pop_df, _ = _load_core_frames(DATA_DIR, refresh=False)
+    for period in periods:
+        ds = _build_demographic_balance_from_frames(
+            period=period,
+            comp_df=comp_df,
+            pop_df=pop_df,
+            include_territories=True,
+            include_gross_churn=False,
+        )
         sub = od.loc[od["period"] == period]
         inflow = sub.groupby("destination")["migrants"].sum()
         outflow = sub.groupby("origin")["migrants"].sum()
@@ -83,12 +93,16 @@ def test_economy_loaders_and_strict_json() -> None:
     latest_inc_yr = int(inc["year"].max())
     align = resolve_secondary_year("2025/2026", sorted(inc["year"].unique()), "start_year")
     assert align.status in {"aligned", "lagged"}
-    assert align.matched_year == latest_inc_yr
+    assert align.matched_year == min(2025, latest_inc_yr)
+
+    assert econ_round_or_none(float("inf")) is None
+    assert econ_round_or_none(float("-inf")) is None
+    assert econ_round_or_none(float("nan")) is None
 
     payload = export_economy_payload(data_dir=DATA_DIR)
     raw = json.dumps(payload, allow_nan=False)
     assert len(raw) > 5_000
-    # M1 & M2: CPI years start when provincial Shelter YoY exists (1980+); GDP starts when pc_yoy exists (1982+)
+    # CPI years start when provincial Shelter YoY exists (1980+); GDP starts when pc_yoy exists (1982+)
     assert min(payload["cpi"]["years"]) >= 1980
     assert min(payload["gdp"]["years"]) >= 1982
 
@@ -113,12 +127,13 @@ def test_social_loaders_and_strict_json() -> None:
     latest_health_yr = int(health["year"].max())
     align_h = resolve_secondary_year("2025/2026", sorted(health["year"].unique()), "start_year")
     assert align_h.status in {"aligned", "lagged"}
-    assert align_h.matched_year == latest_health_yr
+    assert align_h.matched_year == min(2025, latest_health_yr)
     h_latest = health.loc[health["year"] == latest_health_yr]
     assert set(PROVINCES).issubset(set(h_latest["geo"]))
     assert ((h_latest["with_provider_pct"] + h_latest["without_provider_pct"] - 100.0).abs() < 1e-9).all()
     # Territories not published in annual provincial CCHS table 13-10-0905
     assert "Yukon" not in set(h_latest["geo"])
+    assert social_round_or_none(float("inf")) is None
 
     payload = export_social_payload(data_dir=DATA_DIR)
     raw = json.dumps(payload, allow_nan=False)

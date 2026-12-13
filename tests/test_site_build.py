@@ -6,11 +6,13 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from PIL import Image
 
-from canpop.site.build import _parse_phases, build_site
+from canpop.data import _read_statcan_csv as real_read_statcan_csv
+from canpop.site.build import _parse_phases, build_site, main as build_main
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -65,7 +67,7 @@ def test_build_site_all_phases_contract_and_payload_budget(tmp_path: Path) -> No
             dpi_x, dpi_y = im.info.get("dpi", (0, 0))
             assert dpi_x >= 249 and dpi_y >= 249
 
-    # Optional JS syntax validation when node is available
+    # Optional JS syntax + unit behavior checks when node is available
     node_bin = shutil.which("node")
     if node_bin:
         for js_file in sorted((tmp_path / "js").glob("*.js")):
@@ -76,6 +78,74 @@ def test_build_site_all_phases_contract_and_payload_budget(tmp_path: Path) -> No
                 check=False,
             )
             assert res.returncode == 0, f"JS syntax error in {js_file.name}: {res.stderr}"
+
+        theme_uri = (tmp_path / "js/theme.js").resolve().as_uri()
+        js_probe = f"""
+import {{ resolveSecondaryYear, clampJumpPeriod, formatYearRange, mountPlot, fmtFixed }} from '{theme_uri}';
+const periods = ['1971/1972', '1985/1986', '2024/2025', '2025/2026'];
+if (clampJumpPeriod(2026, periods) !== '2025/2026') throw new Error('clampJumpPeriod failed for 2026');
+if (clampJumpPeriod(2024, periods) !== '2024/2025') throw new Error('clampJumpPeriod failed for exact');
+if (clampJumpPeriod(null, periods) !== null) throw new Error('clampJumpPeriod failed for null');
+const rEmpty = resolveSecondaryYear('2025/2026', [], 'start_year', 2);
+if (formatYearRange(rEmpty).includes('null')) throw new Error('formatYearRange printed null');
+if (fmtFixed(null, 1, '%') !== '—') throw new Error('fmtFixed null failed');
+let removed = 0, reacted = 0;
+globalThis.window = {{ Plotly: {{ react: () => {{ reacted++; }} }} }};
+const el = {{ querySelectorAll: (s) => s === '.empty-state' ? [{{ remove: () => {{ removed++; }} }}] : [] }};
+mountPlot(el, [], {{}});
+if (removed !== 1 || reacted !== 1) throw new Error('mountPlot empty-state cleanup failed');
+"""
+        probe_res = subprocess.run(
+            [node_bin, "--input-type=module", "-e", js_probe],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert probe_res.returncode == 0, f"JS probe failed: {probe_res.stderr}"
+
+
+def test_build_site_single_pass_core_reads_and_cli_main(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    read_counts: dict[str, int] = {}
+
+    def counting_read(zip_path, table_id, required_columns):
+        read_counts[table_id] = read_counts.get(table_id, 0) + 1
+        return real_read_statcan_csv(zip_path, table_id, required_columns)
+
+    with patch("canpop.site.build._read_statcan_csv", side_effect=counting_read):
+        rc = build_main(
+            [
+                "--phases",
+                "1",
+                "--skip-pngs",
+                "--data-dir",
+                str(DATA_DIR),
+                "--out-dir",
+                str(tmp_path / "cli_site"),
+            ]
+        )
+    assert rc == 0
+    assert read_counts == {"17100008": 1, "17100009": 1, "17100021": 1}
+    assert "Total JSON payload:" in capsys.readouterr().out
+
+    # Invalid --port fails fast before building
+    with pytest.raises(SystemExit) as exc_port:
+        build_main(
+            [
+                "--phases",
+                "1",
+                "--serve",
+                "--port",
+                "99999",
+                "--data-dir",
+                str(DATA_DIR),
+                "--out-dir",
+                str(tmp_path / "never_built"),
+            ]
+        )
+    assert exc_port.value.code == 2
+    assert not (tmp_path / "never_built").exists()
 
 
 def test_build_site_cleans_stale_files_and_validates_phases(tmp_path: Path) -> None:

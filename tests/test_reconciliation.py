@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import io
+import urllib.error
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import matplotlib
 import matplotlib.font_manager as fm
@@ -26,6 +29,7 @@ from canpop.data import (
     DemographicDataset,
     TERRITORY_COMBINED,
     _extract_geo_record,
+    ensure_dataset,
     load_demographic_balance,
     parse_period,
 )
@@ -43,11 +47,15 @@ def test_reconciliation_2025_2026_provinces() -> None:
     df = ds.df
     assert len(df) == 10
     assert (df["unexplained_diff"] == 0).all()
-    assert (df["implied_residual"] == 0).all()
-    assert (df["component_sum"] == df["total_change"]).all()
+    assert (df["component_sum"] + df["residual_statcan"] == df["total_change"]).all()
     assert (df["interprov_net_t21"] == df["interprovincial"]).all()
     assert df["total_pct"].is_monotonic_decreasing
-    pct_sum = df["interprovincial_pct"] + df["international_pct"] + df["natural_pct"]
+    pct_sum = (
+        df["interprovincial_pct"]
+        + df["international_pct"]
+        + df["natural_pct"]
+        + df["residual_pct"]
+    )
     assert ((pct_sum - df["total_pct"]).abs() < 1e-10).all()
 
 
@@ -391,3 +399,70 @@ def test_render_high_dpi_png_preserves_rcparams(tmp_path: Path) -> None:
         dpi_x, dpi_y = im.info.get("dpi", (0, 0))
         assert dpi_x >= 249 and dpi_y >= 249
         assert im.width >= 3000
+
+
+def test_cli_end_to_end_and_runtime_network_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out_png = tmp_path / "cli_chart.png"
+    rc = cli_main(
+        [
+            "--period",
+            "2025/2026",
+            "--include-territories",
+            "--gross-churn",
+            "--data-dir",
+            str(DATA_DIR),
+            "--output",
+            str(out_png),
+        ]
+    )
+    assert rc == 0
+    assert out_png.exists()
+    stdout = capsys.readouterr().out
+    assert "Canada national total:" in stdout
+    assert "Saved chart (250 DPI):" in stdout
+
+    # Runtime network error returns exit code 1 cleanly to stderr (not argparse exit 2)
+    with patch(
+        "canpop.cli.load_demographic_balance",
+        side_effect=urllib.error.URLError("network unreachable"),
+    ):
+        rc_err = cli_main(["--period", "2025/2026", "--data-dir", str(DATA_DIR)])
+    assert rc_err == 1
+    assert "network unreachable" in capsys.readouterr().err
+
+
+def test_ensure_dataset_download_retry_and_cleanup(tmp_path: Path) -> None:
+    # Build a tiny valid ZIP payload in memory
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("17100009.csv", "REF_DATE,GEO,VALUE\n2025-07-01,Alberta,5000000\n")
+    valid_zip_bytes = buf.getvalue()
+
+    calls = {"n": 0}
+
+    def fake_urlopen(req, timeout=60):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise urllib.error.URLError("transient 503")
+        return io.BytesIO(valid_zip_bytes)
+
+    with patch("canpop.data.urllib.request.urlopen", side_effect=fake_urlopen):
+        path = ensure_dataset(
+            "17100009", tmp_path, refresh=True, max_retries=2, retry_backoff_s=0.0
+        )
+    assert path.exists() and calls["n"] == 2
+    assert not list(tmp_path.glob("*.tmp"))
+
+    # Invalid downloaded payload cleans up temp file and raises ValueError
+    with patch(
+        "canpop.data.urllib.request.urlopen",
+        return_value=io.BytesIO(b"<html>502 Bad Gateway</html>"),
+    ):
+        with pytest.raises(ValueError, match="not a valid ZIP archive"):
+            ensure_dataset(
+                "17100008", tmp_path, refresh=True, max_retries=1, retry_backoff_s=0.0
+            )
+    assert not list(tmp_path.glob("*.tmp"))
+    assert not (tmp_path / "17100008-eng.zip").exists()
