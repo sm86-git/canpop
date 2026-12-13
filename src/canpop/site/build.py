@@ -232,7 +232,9 @@ def build_site(
         )
         prov_png = f"canadian_demographic_balance_{slug}.png"
         render_demographic_chart(ds_prov, dl_dir / prov_png, dpi=250)
+        shutil.copy2(dl_dir / prov_png, dl_dir / "preview.png")
         downloads_meta["provinces_png"] = f"downloads/{prov_png}"
+        downloads_meta["preview_png"] = "downloads/preview.png"
 
         ds_terr = load_demographic_balance(
             period=latest_period,

@@ -3,6 +3,7 @@
 [![Deploy to GitHub Pages](https://github.com/sm86-git/canpop/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/sm86-git/canpop/actions/workflows/deploy-pages.yml)
 [![Live Dashboard](https://img.shields.io/badge/Live_Dashboard-GitHub_Pages-3B86A8?style=flat)](https://sm86-git.github.io/canpop/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1B222A?style=flat)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-C87D44?style=flat)](LICENSE)
 
 **Live interactive 4-tab dashboard:** **[https://sm86-git.github.io/canpop/](https://sm86-git.github.io/canpop/)**
 
@@ -111,6 +112,7 @@ uv run pytest -v -W error               # Strict warning-free test run across al
 2. Go to **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
 3. [deploy-pages.yml](.github/workflows/deploy-pages.yml) downloads fresh Statistics Canada ZIPs, runs the full `pytest -v -W error` verification suite, builds `./site/`, and publishes automatically on push, manual dispatch, or the 1st of every month.
 
-## Data Attribution
+## License & Data Attribution
 
-All data are sourced from **Statistics Canada** under the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/reference/licence). Values for the most recent demographic year (`2025/2026`) reflect Statistics Canada preliminary postcensal estimates and are automatically refreshed as revised releases publish.
+- **Code:** Released under the [MIT License](LICENSE).
+- **Data:** Sourced from **Statistics Canada** under the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/reference/licence). Values for the most recent demographic year (`2025/2026`) reflect Statistics Canada preliminary postcensal estimates and are automatically refreshed as revised releases publish.
