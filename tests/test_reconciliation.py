@@ -466,3 +466,30 @@ def test_ensure_dataset_download_retry_and_cleanup(tmp_path: Path) -> None:
             )
     assert not list(tmp_path.glob("*.tmp"))
     assert not (tmp_path / "17100008-eng.zip").exists()
+
+
+def test_reconciliation_mismatch_raises_value_error(tmp_path: Path) -> None:
+    """Any unexplained discrepancy between Pop_End-Pop_Start and components must raise ValueError."""
+    from canpop.data import PROVINCES
+
+    comp_lines = ["REF_DATE,GEO,Components of population growth,VALUE"]
+    pop_lines = ["REF_DATE,GEO,VALUE"]
+    for p in PROVINCES:
+        pop_lines.append(f"2025-07-01,{p},1000000")
+        # Deliberately off by +500 for Alberta
+        end_pop = 1001500 if p == "Alberta" else 1001000
+        pop_lines.append(f"2026-07-01,{p},{end_pop}")
+        comp_lines.append(f"2025/2026,{p},Births,2000")
+        comp_lines.append(f"2025/2026,{p},Deaths,1000")
+        comp_lines.append(f"2025/2026,{p},Immigrants,500")
+        comp_lines.append(f"2025/2026,{p},Net emigration,500")
+        comp_lines.append(f"2025/2026,{p},Net non-permanent residents,0")
+        comp_lines.append(f"2025/2026,{p},Net interprovincial migration,0")
+
+    with zipfile.ZipFile(tmp_path / "17100008-eng.zip", "w") as zf:
+        zf.writestr("17100008.csv", "\n".join(comp_lines) + "\n")
+    with zipfile.ZipFile(tmp_path / "17100009-eng.zip", "w") as zf:
+        zf.writestr("17100009.csv", "\n".join(pop_lines) + "\n")
+
+    with pytest.raises(ValueError, match="Component reconciliation failed.*Alberta"):
+        load_demographic_balance("2025/2026", data_dir=tmp_path)

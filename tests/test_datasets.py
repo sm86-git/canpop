@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
+
+import pytest
 
 from canpop.data import PROVINCES, _build_demographic_balance_from_frames
 from canpop.datasets.alignment import resolve_secondary_year
@@ -138,3 +141,96 @@ def test_social_loaders_and_strict_json() -> None:
     payload = export_social_payload(data_dir=DATA_DIR)
     raw = json.dumps(payload, allow_nan=False)
     assert len(raw) > 5_000
+
+
+def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> None:
+    def _zip_csv(table_id: str, csv_body: str) -> None:
+        with zipfile.ZipFile(tmp_path / f"{table_id}-eng.zip", "w") as zf:
+            zf.writestr(f"{table_id}.csv", csv_body)
+
+    # Year-gap CPI: 2020 -> 2022 must NOT compute a fake YoY % across a 2-year gap
+    _zip_csv(
+        "18100005",
+        "REF_DATE,GEO,Products and product groups,VALUE\n"
+        "2020,Alberta,All-items,100.0\n"
+        "2020,Alberta,Shelter,100.0\n"
+        "2022,Alberta,All-items,120.0\n"
+        "2022,Alberta,Shelter,130.0\n"
+        "2023,Alberta,All-items,126.0\n"
+        "2023,Alberta,Shelter,143.0\n",
+    )
+    cpi_gap = load_cpi_yoy(data_dir=tmp_path)
+    assert 2022 not in set(cpi_gap["year"])
+    assert list(cpi_gap["year"]) == [2023]
+    assert abs(float(cpi_gap["all_items_yoy"].iloc[0]) - 5.0) < 1e-9
+    assert abs(float(cpi_gap["shelter_yoy"].iloc[0]) - 10.0) < 1e-9
+
+    # Unexpected SCALAR_FACTOR in Housing Starts raises ValueError
+    _zip_csv(
+        "34100135",
+        "REF_DATE,GEO,Housing estimates,Type of unit,Seasonal adjustment,SCALAR_FACTOR,VALUE\n"
+        "2025-07,Alberta,Housing starts,Total units,Unadjusted,millions,10\n",
+    )
+    with pytest.raises(ValueError, match="Unexpected SCALAR_FACTOR"):
+        load_housing_starts_by_period(data_dir=tmp_path)
+
+    # Mixed UOM in Median After-Tax Income raises ValueError
+    _zip_csv(
+        "11100190",
+        "REF_DATE,GEO,Income concept,Economic family type,UOM,SCALAR_FACTOR,VALUE\n"
+        "2023,Alberta,Median after-tax income,Economic families and persons not in an economic family,2023 constant dollars,units,80000\n"
+        "2024,Alberta,Median after-tax income,Economic families and persons not in an economic family,2024 constant dollars,units,85000\n",
+    )
+    with pytest.raises(ValueError, match="Mixed UOM"):
+        load_median_after_tax_income(data_dir=tmp_path)
+
+    # Duplicate July (year, GEO) rows in 17100009 raise ValueError in GDP per capita loader
+    _zip_csv(
+        "36100222",
+        "REF_DATE,GEO,Prices,Estimates,SCALAR_FACTOR,VALUE\n"
+        "2024,Alberta,Chained (2017) dollars,Gross domestic product at market prices,millions,370000\n",
+    )
+    _zip_csv(
+        "17100009",
+        "REF_DATE,GEO,VALUE\n"
+        "2024-07-01,Alberta,4900000\n"
+        "2024-07,Alberta,4900001\n",
+    )
+    with pytest.raises(ValueError, match="Duplicate July"):
+        load_real_gdp_per_capita(data_dir=tmp_path)
+
+    # Empty filtered subsets raise descriptive ValueError (never raw KeyError)
+    _zip_csv(
+        "17100022",
+        'REF_DATE,GEO,"Geography, province of destination",VALUE\n',
+    )
+    _zip_csv(
+        "17100121",
+        "REF_DATE,GEO,Non-permanent resident types,VALUE\n",
+    )
+    _zip_csv(
+        "17100005",
+        "REF_DATE,GEO,Gender,Age group,VALUE\n",
+    )
+    _zip_csv(
+        "13100418",
+        "REF_DATE,GEO,Characteristics,VALUE\n",
+    )
+    _zip_csv(
+        "35100026",
+        "REF_DATE,GEO,Statistics,VALUE\n",
+    )
+    _zip_csv(
+        "13100905",
+        "REF_DATE,GEO,Age group,Sex,Indicators,Characteristics,VALUE\n",
+    )
+    for fn in (
+        load_origin_destination_all,
+        load_npr_by_permit,
+        load_age_structure,
+        load_fertility_rate,
+        load_crime_severity,
+        load_health_access,
+    ):
+        with pytest.raises(ValueError, match="returned no"):
+            fn(data_dir=tmp_path)
