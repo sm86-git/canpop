@@ -123,9 +123,9 @@ function renderCorridors(migrationData, rows, state, callbacks) {
       zmax: maxAbs,
       customdata: custom,
       colorscale: [
-        [0.0, "#B25B28"],
-        [0.5, "#F7F3EB"],
-        [1.0, "#2B7A9E"],
+        [0.0, "#DC2626"],
+        [0.5, "#F8FAFC"],
+        [1.0, "#2563EB"],
       ],
       colorbar: {
         title: { text: "Net to Col", font: { size: 11 } },

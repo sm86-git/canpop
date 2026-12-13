@@ -151,9 +151,9 @@ function renderAgeFertilityPanel(socialData, rows, availablePeriods, state, call
         size: 13,
         color: colorByTfr ? mappedPts.map((p) => p.tfr) : mappedPts.map((p) => p.med),
         colorscale: [
-          [0.0, "#7A5A9E"],
-          [0.5, "#C87D44"],
-          [1.0, "#3B86A8"],
+          [0.0, PALETTE.natural],
+          [0.5, PALETTE.interprov],
+          [1.0, PALETTE.intl],
         ],
         colorbar: {
           title: { text: colorByTfr ? "Fertility (TFR)" : "Median Age", font: { size: 10.5 } },
@@ -452,9 +452,9 @@ function renderHealthPanel(socialData, rows, availablePeriods, state, callbacks)
       size: 14,
       color: pts.map((p) => p.tot_pct),
       colorscale: [
-        [0.0, "#7A5A9E"],
-        [0.5, "#3B86A8"],
-        [1.0, "#C87D44"],
+        [0.0, PALETTE.natural],
+        [0.5, PALETTE.intl],
+        [1.0, PALETTE.interprov],
       ],
       colorbar: {
         title: { text: "Pop Growth %", font: { size: 10.5 } },

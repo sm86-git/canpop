@@ -22,7 +22,7 @@
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23F7F3EB'/%3E%3Crect x='10' y='15' width='16' height='10' fill='%23C87D44'/%3E%3Crect x='26' y='15' width='22' height='10' fill='%233B86A8'/%3E%3Crect x='48' y='15' width='8' height='10' fill='%237A5A9E'/%3E%3Crect x='14' y='31' width='12' height='10' fill='%237A5A9E'/%3E%3Crect x='26' y='31' width='24' height='10' fill='%233B86A8'/%3E%3Crect x='20' y='47' width='6' height='10' fill='%23C87D44'/%3E%3Crect x='26' y='47' width='14' height='10' fill='%233B86A8'/%3E%3Cline x1='26' y1='10' x2='26' y2='58' stroke='%231B222A' stroke-width='2.5'/%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23F5F6F8'/%3E%3Crect x='10' y='15' width='16' height='10' fill='%23D97706'/%3E%3Crect x='26' y='15' width='22' height='10' fill='%232563EB'/%3E%3Crect x='48' y='15' width='8' height='10' fill='%230D9488'/%3E%3Crect x='14' y='31' width='12' height='10' fill='%230D9488'/%3E%3Crect x='26' y='31' width='24' height='10' fill='%232563EB'/%3E%3Crect x='20' y='47' width='6' height='10' fill='%23D97706'/%3E%3Crect x='26' y='47' width='14' height='10' fill='%232563EB'/%3E%3Cline x1='26' y1='10' x2='26' y2='58' stroke='%230F172A' stroke-width='2.5'/%3E%3C/svg%3E"
   />
   <link rel="stylesheet" href="./css/style.css" />
   <script
@@ -37,15 +37,18 @@
   <div class="page-shell">
     <header class="masthead">
       <div class="masthead-left">
-        <h1>THE CANADIAN DEMOGRAPHIC BALANCE</h1>
+        <h1>Canadian Demographic Balance</h1>
         <p id="subtitle" class="subtitle">
           Where Canada is growing, shrinking &amp; why &nbsp;|&nbsp; Loading Statistics Canada data…
         </p>
       </div>
       <div class="masthead-tools">
         <div class="masthead-actions">
-          <button type="button" id="btn-copy-view" class="dl-link" disabled>Copy view link</button>
-          <div class="masthead-actions" id="download-links"></div>
+          <button type="button" id="btn-copy-view" class="dl-link dl-primary" disabled>Copy view link</button>
+          <details class="export-menu">
+            <summary class="dl-link">Export PNG ▾</summary>
+            <div class="export-popover" id="download-links"></div>
+          </details>
         </div>
         <p id="share-view-status" class="share-status" role="status"></p>
         <input type="url" id="share-view-url" class="share-url" aria-label="Link to this view" readonly hidden />
@@ -54,16 +57,18 @@
 
     <section class="control-bar" aria-label="Global dashboard controls">
       <div class="control-group control-period">
-        <label for="period-select">Period (Jul 1 – Jul 1)</label>
+        <div class="period-header">
+          <label for="period-select">Period (Jul 1 – Jul 1)</label>
+          <div class="preset-pills" id="preset-pills">
+            <button type="button" id="pill-latest" class="pill" data-period="2025/2026">Latest</button>
+            <button type="button" class="pill" data-period="2023/2024">2023/2024 Peak</button>
+            <button type="button" class="pill" data-period="2018/2019">2018/2019 Pre-COVID</button>
+            <button type="button" class="pill" data-period="1985/1986">1985/1986</button>
+          </div>
+        </div>
         <div class="period-row">
           <select id="period-select" aria-label="Select demographic period"></select>
           <input id="period-slider" type="range" min="0" max="54" value="54" aria-label="Period slider" />
-        </div>
-        <div class="preset-pills" id="preset-pills">
-          <button type="button" id="pill-latest" class="pill" data-period="2025/2026">Latest</button>
-          <button type="button" class="pill" data-period="2023/2024">2023/2024 Peak</button>
-          <button type="button" class="pill" data-period="2018/2019">2018/2019 Pre-COVID</button>
-          <button type="button" class="pill" data-period="1985/1986">1985/1986</button>
         </div>
       </div>
 
@@ -72,14 +77,6 @@
         <div class="segmented" role="group" aria-labelledby="lbl-jurisdictions">
           <button type="button" id="btn-prov-only" class="seg-btn active" aria-pressed="true">10 Provinces</button>
           <button type="button" id="btn-with-terr" class="seg-btn" aria-pressed="false">+ Territories</button>
-        </div>
-      </div>
-
-      <div class="control-group">
-        <span class="control-label" id="lbl-scale">Scale (Tab 1)</span>
-        <div class="segmented" role="group" aria-labelledby="lbl-scale">
-          <button type="button" id="btn-scale-pct" class="seg-btn active" aria-pressed="true">% of Pop</button>
-          <button type="button" id="btn-scale-count" class="seg-btn" aria-pressed="false">Headcount</button>
         </div>
       </div>
 
@@ -98,19 +95,19 @@
 
     <nav class="tab-nav" role="tablist" aria-label="Dashboard panels">
       <button type="button" id="tab-balance" class="tab-btn active" role="tab" data-tab="balance" aria-controls="panel-balance" aria-selected="true">
-        1. Demographic Balance &amp; NPRs
+        Balance
       </button>
       <button type="button" id="tab-migration" class="tab-btn" role="tab" data-tab="migration" aria-controls="panel-migration" aria-selected="false">
-        2. Corridors &amp; Permit Mix
+        Migration
       </button>
       <button type="button" id="tab-economy" class="tab-btn" role="tab" data-tab="economy" aria-controls="panel-economy" aria-selected="false">
-        3. Housing &amp; Economy
+        Housing &amp; Economy
       </button>
       <button type="button" id="tab-social" class="tab-btn" role="tab" data-tab="social" aria-controls="panel-social" aria-selected="false">
-        4. Age, Crime &amp; Health
+        Age, Crime &amp; Health
       </button>
       <button type="button" id="tab-signals" class="tab-btn" role="tab" data-tab="signals" aria-controls="panel-signals" aria-selected="false">
-        5. Structural Signals
+        Structural Signals
       </button>
     </nav>
 
@@ -124,7 +121,13 @@
                 <h2>Components of Population Growth</h2>
                 <p class="card-sub">Click any bar or table row to highlight that jurisdiction across all tabs.</p>
               </div>
-              <span class="badge badge-aligned" id="badge-balance">Reconciled (0 diff)</span>
+              <div class="header-right">
+                <div class="segmented segmented-sm" role="group" aria-label="Chart scale">
+                  <button type="button" id="btn-scale-pct" class="seg-btn active" aria-pressed="true">% of Pop</button>
+                  <button type="button" id="btn-scale-count" class="seg-btn" aria-pressed="false">Headcount</button>
+                </div>
+                <span class="badge badge-aligned" id="badge-balance">Reconciled (0 diff)</span>
+              </div>
             </div>
             <div id="chart-balance" class="chart-box chart-tall"></div>
           </article>
@@ -238,11 +241,12 @@
             <div class="card-header">
               <div>
                 <h2>Housing Starts vs. Illustrative Household Demand</h2>
-                <p class="card-sub">Exact 4-quarter July–June housing starts per 1,000 pop vs. ΔPop ÷ 2.4 per 1,000 (illustrative constant benchmark; household sizes vary across provinces and decades).</p>
+                <p class="card-sub">4-quarter July–June housing starts per 1,000 pop vs. ΔPop ÷ 2.4 per 1,000.</p>
               </div>
               <span class="badge" id="badge-housing">Loading…</span>
             </div>
             <div id="chart-housing" class="chart-box chart-med"></div>
+            <div class="card-note">Illustrative constant-household-size benchmark (2.4 persons/home); actual household sizes vary across provinces and decades. Table 34-10-0135-01.</div>
           </article>
 
           <article class="card">
@@ -311,11 +315,12 @@
           <div class="card-header">
             <div>
               <h2>Healthcare Access: Adults Without a Regular Provider vs. Aging &amp; Growth</h2>
-              <p class="card-sub">CCHS adults (18+) without a regular healthcare provider (hover for 95% CIs; 2020 reflects COVID collection changes) vs. 65+ share; Canada benchmark excludes territories.</p>
+              <p class="card-sub">CCHS adults (18+) without a regular healthcare provider vs. 65+ share.</p>
             </div>
             <span class="badge" id="badge-health">Loading…</span>
           </div>
           <div id="chart-health" class="chart-box chart-med"></div>
+          <div class="card-note">Hover points for 95% confidence intervals; 2020 reflects COVID-19 survey collection changes. Canada benchmark excludes territories. Table 13-10-0905-01.</div>
         </article>
       </section>
 
@@ -326,7 +331,7 @@
             <div class="card-header">
               <div>
                 <h2 id="housing-backlog-title">Rolling 4-Year Cumulative Housing Balance</h2>
-                <p class="card-sub">4-year housing starts vs. illustrative demand benchmark (ΣΔPop ÷ 2.4, constant household-size heuristic — best interpreted on recent periods).</p>
+                <p class="card-sub">4-year housing starts vs. illustrative demand benchmark (ΣΔPop ÷ 2.4).</p>
               </div>
               <div class="header-right">
                 <div class="segmented segmented-sm">
@@ -337,17 +342,19 @@
               </div>
             </div>
             <div id="chart-housing-backlog" class="chart-box chart-med"></div>
+            <div class="card-note">Constant 2.4 household-size heuristic best interpreted on recent periods; starts do not equal completions. Tables 34-10-0135-01 &amp; 17-10-0009-01.</div>
           </article>
 
           <article class="card">
             <div class="card-header">
               <div>
                 <h2>Working-Age Residents per Senior</h2>
-                <p class="card-sub">Residents aged 15–64 per resident aged 65+. This ratio describes age composition. It does not measure employment or public spending.</p>
+                <p class="card-sub">Residents aged 15–64 per resident aged 65+ (1971–2026).</p>
               </div>
               <span class="badge" id="badge-support-ratio">Loading…</span>
             </div>
             <div id="chart-support-ratio" class="chart-box chart-med"></div>
+            <div class="card-note">Measures age composition only; does not track employment rates, hours worked, or public spending. Table 17-10-0005-01.</div>
           </article>
         </div>
 

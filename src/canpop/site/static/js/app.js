@@ -130,7 +130,7 @@ function renderMastheadAndDownloads() {
     const dl = datasets.manifest.downloads;
     if (dl.provinces_png) {
       const a = document.createElement("a");
-      a.className = "dl-link";
+      a.className = "export-item";
       a.href = `./${dl.provinces_png}`;
       a.download = "";
       a.textContent = `↓ ${datasets.manifest.latest_period} · 250 DPI PNG (Provinces)`;
@@ -138,7 +138,7 @@ function renderMastheadAndDownloads() {
     }
     if (dl.territories_churn_png) {
       const a = document.createElement("a");
-      a.className = "dl-link";
+      a.className = "export-item";
       a.href = `./${dl.territories_churn_png}`;
       a.download = "";
       a.textContent = `↓ ${datasets.manifest.latest_period} · 250 DPI PNG (+Territories & Churn)`;
@@ -163,6 +163,9 @@ function renderKpiRibbon() {
   const visible = cur.rows.filter((r) => state.includeTerritories || provinceSet.has(r.geo));
   const leader = visible[0];
   const leaderLabel = leader ? datasets.balance.labels[leader.geo] || leader.geo : "—";
+  const focusedIdx = state.focusGeo ? visible.findIndex((r) => r.geo === state.focusGeo) : -1;
+  const focused = focusedIdx >= 0 ? visible[focusedIdx] : null;
+  const focusLabel = focused ? datasets.balance.labels[focused.geo] || focused.geo : "";
 
   const deltaPp =
     ca && prevCa && ca.tot_pct !== null && prevCa.tot_pct !== null
@@ -175,34 +178,47 @@ function renderKpiRibbon() {
 
   const cards = [
     {
-      label: `Canada Population (${state.period.split("/")[1]})`,
+      label: `Canada Pop (${state.period.split("/")[1]})`,
       value: ca ? fmtInt(ca.pop1) : "—",
       sub: ca ? `Start Jul 1: ${fmtInt(ca.pop0)}` : "",
+      focus: focused ? `${focusLabel}: ${fmtInt(focused.pop1)}` : "",
       cls: "",
     },
     {
       label: "Canada Net Growth",
       value: ca ? fmtSignedPct(ca.tot_pct, 2, ca.tot) : "—",
       sub: ca ? `${fmtSignedInt(ca.tot)} (${deltaStr})` : "",
+      focus: focused ? `${focusLabel}: ${fmtSignedPct(focused.tot_pct, 2, focused.tot)} (${fmtSignedInt(focused.tot)})` : "",
       cls: ca && ca.tot < 0 ? "neg" : "",
     },
     {
-      label: "Net International (incl. NPRs)",
+      label: "Net International",
       value: ca ? fmtSignedInt(ca.intl) : "—",
       sub: ca ? `Imm ${fmtInt(ca.imm)} · Net NPR ${fmtSignedInt(ca.npr)}` : "",
+      focus: focused ? `${focusLabel}: ${fmtSignedInt(focused.intl)} (NPR ${fmtSignedInt(focused.npr)})` : "",
       cls: ca && ca.intl < 0 ? "neg" : "",
     },
     {
-      label: "Natural Change (Canada)",
+      label: "Natural Change",
       value: ca ? fmtSignedInt(ca.nat) : "—",
       sub: ca ? `Births ${fmtInt(ca.births)} · Deaths ${fmtInt(ca.deaths)}` : "",
+      focus: focused ? `${focusLabel}: ${fmtSignedInt(focused.nat)}` : "",
       cls: ca && ca.nat < 0 ? "neg" : "",
     },
     {
-      label: "Fastest Growing",
-      value: leader ? fmtSignedPct(leader.tot_pct, 2, leader.tot) : "—",
-      sub: leader ? `${leaderLabel} (${fmtSignedInt(leader.tot)})` : "",
-      cls: "",
+      label: focused ? `Focused · #${focusedIdx + 1} ${focusLabel}` : "Fastest Growing",
+      value: focused
+        ? fmtSignedPct(focused.tot_pct, 2, focused.tot)
+        : leader
+        ? fmtSignedPct(leader.tot_pct, 2, leader.tot)
+        : "—",
+      sub: focused
+        ? `Interprov ${fmtSignedInt(focused.inter)} · Intl ${fmtSignedInt(focused.intl)}`
+        : leader
+        ? `${leaderLabel} (${fmtSignedInt(leader.tot)})`
+        : "",
+      focus: "",
+      cls: focused && focused.tot < 0 ? "neg" : "",
     },
   ];
 
@@ -220,6 +236,12 @@ function renderKpiRibbon() {
     sub.className = "kpi-sub";
     sub.textContent = c.sub;
     card.append(lbl, val, sub);
+    if (c.focus) {
+      const foc = document.createElement("div");
+      foc.className = "kpi-focus";
+      foc.textContent = c.focus;
+      card.append(foc);
+    }
     root.appendChild(card);
   }
 }

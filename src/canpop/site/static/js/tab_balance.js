@@ -281,7 +281,7 @@ function renderNprSplitChart(rows, state, callbacks) {
         pct: fmtSignedPct(r.npr_pct, 2, r.npr),
       })),
       marker: {
-        color: "#D99B26",
+        color: PALETTE.interprov,
         opacity: opacities,
         line: { color: PALETTE.barEdge, width: 0.8 },
       },
