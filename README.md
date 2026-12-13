@@ -1,9 +1,9 @@
 # Canadian Demographic Balance (`canpop`)
 
 [![Deploy to GitHub Pages](https://github.com/sm86-git/canpop/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/sm86-git/canpop/actions/workflows/deploy-pages.yml)
-[![Live Dashboard](https://img.shields.io/badge/Live_Dashboard-GitHub_Pages-3B86A8?style=flat)](https://sm86-git.github.io/canpop/)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1B222A?style=flat)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-C87D44?style=flat)](LICENSE)
+[![Live Dashboard](https://img.shields.io/badge/Live_Dashboard-GitHub_Pages-2563EB?style=flat)](https://sm86-git.github.io/canpop/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-0F172A?style=flat)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0D9488?style=flat)](LICENSE)
 
 Python pipeline and static 5-tab dashboard that breaks down Canadian provincial and territorial population growth from 13 public Statistics Canada CSV tables (1971/1972–2025/2026) and generates 250 DPI print charts.
 
@@ -135,10 +135,6 @@ uv run python -m canpop.site.revisions --previous prev/data --current site/data 
 1. Fork this repository with default branch `main`.
 2. In **Settings → Pages → Build and deployment → Source**, choose **GitHub Actions**.
 3. Run [deploy-pages.yml](.github/workflows/deploy-pages.yml) once manually via **Actions → Run workflow** on `main` with `first_release: true` to establish the initial baseline. Subsequent pushes to `main`, manual dispatches, and monthly scheduled runs automatically refresh StatCan ZIPs, check revisions and Chromium rendering, retain a SHA-256-verified release bundle for 90 days, and deploy to Pages. *(Note: GitHub pauses scheduled workflows after 60 days without repo activity; if the latest release artifact expires past 90 days, automated runs fail closed until you re-bootstrap via `workflow_dispatch` with `first_release: true`.)*
-
-## Inspiration
-
-The flagship diverging stacked bar layout is visually inspired by the 50-state **"The Demographic Balance — Where America is growing, shrinking & why"** chart (U.S. Census Bureau Vintage 2025, *MapifyStats / States Demographics*), adapted for Canada using official Statistics Canada tables and extended into a 5-tab interactive dashboard.
 
 ## License & Data Attribution
 
