@@ -6,7 +6,7 @@
   <title>The Canadian Demographic Balance — Interactive Dashboard</title>
   <meta
     name="description"
-    content="Interactive 4-tab Canadian Demographic Balance dashboard reconciled from 13 official Statistics Canada tables (1971/1972–2025/2026): population components, interprovincial corridors, NPR permits, housing, GDP per capita, crime severity, and healthcare access."
+    content="Interactive 4-tab Canadian Demographic Balance dashboard reconciled from 13 official Statistics Canada tables: population components, interprovincial corridors, NPR permits, housing, GDP per capita, crime severity, and healthcare access."
   />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="The Canadian Demographic Balance — Interactive Dashboard" />
@@ -61,18 +61,18 @@
       </div>
 
       <div class="control-group">
-        <label>Jurisdictions</label>
-        <div class="segmented" role="group" aria-label="Jurisdiction scope">
-          <button type="button" id="btn-prov-only" class="seg-btn active">10 Provinces</button>
-          <button type="button" id="btn-with-terr" class="seg-btn">+ Territories</button>
+        <span class="control-label" id="lbl-jurisdictions">Jurisdictions</span>
+        <div class="segmented" role="group" aria-labelledby="lbl-jurisdictions">
+          <button type="button" id="btn-prov-only" class="seg-btn active" aria-pressed="true">10 Provinces</button>
+          <button type="button" id="btn-with-terr" class="seg-btn" aria-pressed="false">+ Territories</button>
         </div>
       </div>
 
       <div class="control-group">
-        <label>Scale (Tab 1)</label>
-        <div class="segmented" role="group" aria-label="Metric scale">
-          <button type="button" id="btn-scale-pct" class="seg-btn active">% of Pop</button>
-          <button type="button" id="btn-scale-count" class="seg-btn">Headcount</button>
+        <span class="control-label" id="lbl-scale">Scale (Tab 1)</span>
+        <div class="segmented" role="group" aria-labelledby="lbl-scale">
+          <button type="button" id="btn-scale-pct" class="seg-btn active" aria-pressed="true">% of Pop</button>
+          <button type="button" id="btn-scale-count" class="seg-btn" aria-pressed="false">Headcount</button>
         </div>
       </div>
 
@@ -90,23 +90,23 @@
     <section class="kpi-ribbon" id="kpi-ribbon" aria-label="National summary KPIs"></section>
 
     <nav class="tab-nav" role="tablist" aria-label="Dashboard panels">
-      <button type="button" class="tab-btn active" role="tab" data-tab="balance" aria-selected="true">
+      <button type="button" id="tab-balance" class="tab-btn active" role="tab" data-tab="balance" aria-controls="panel-balance" aria-selected="true">
         1. Demographic Balance &amp; NPRs
       </button>
-      <button type="button" class="tab-btn" role="tab" data-tab="migration" aria-selected="false">
+      <button type="button" id="tab-migration" class="tab-btn" role="tab" data-tab="migration" aria-controls="panel-migration" aria-selected="false">
         2. Corridors &amp; Permit Mix
       </button>
-      <button type="button" class="tab-btn" role="tab" data-tab="economy" aria-selected="false">
+      <button type="button" id="tab-economy" class="tab-btn" role="tab" data-tab="economy" aria-controls="panel-economy" aria-selected="false">
         3. Housing &amp; Economy
       </button>
-      <button type="button" class="tab-btn" role="tab" data-tab="social" aria-selected="false">
+      <button type="button" id="tab-social" class="tab-btn" role="tab" data-tab="social" aria-controls="panel-social" aria-selected="false">
         4. Age, Crime &amp; Health
       </button>
     </nav>
 
     <main id="panel-root">
       <!-- TAB 1: DEMOGRAPHIC BALANCE -->
-      <section class="tab-panel active" id="panel-balance" data-tab-panel="balance">
+      <section class="tab-panel active" id="panel-balance" role="tabpanel" aria-labelledby="tab-balance" data-tab-panel="balance">
         <div class="grid-hero">
           <article class="card">
             <div class="card-header">
@@ -130,13 +130,13 @@
               <table id="balance-table" class="data-table">
                 <thead>
                   <tr>
-                    <th data-sort="rank" class="num">Rk</th>
-                    <th data-sort="geo">Jurisdiction</th>
-                    <th data-sort="births" class="num">Births</th>
-                    <th data-sort="deaths" class="num">Deaths</th>
-                    <th data-sort="tot" class="num">Net Chg</th>
-                    <th data-sort="tot_pct" class="num">Total %</th>
-                    <th data-sort="churn" class="num">Churn</th>
+                    <th data-sort="rank" class="num" tabindex="0" aria-sort="ascending">Rk</th>
+                    <th data-sort="geo" tabindex="0" aria-sort="none">Jurisdiction</th>
+                    <th data-sort="births" class="num" tabindex="0" aria-sort="none">Births</th>
+                    <th data-sort="deaths" class="num" tabindex="0" aria-sort="none">Deaths</th>
+                    <th data-sort="tot" class="num" tabindex="0" aria-sort="none">Net Chg</th>
+                    <th data-sort="tot_pct" class="num" tabindex="0" aria-sort="none">Total %</th>
+                    <th data-sort="churn" class="num" tabindex="0" aria-sort="none">Churn</th>
                   </tr>
                 </thead>
                 <tbody id="balance-tbody"></tbody>
@@ -174,7 +174,7 @@
       </section>
 
       <!-- TAB 2: CORRIDORS & PERMIT MIX -->
-      <section class="tab-panel" id="panel-migration" data-tab-panel="migration">
+      <section class="tab-panel" id="panel-migration" role="tabpanel" aria-labelledby="tab-migration" data-tab-panel="migration">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
@@ -206,7 +206,7 @@
           <div class="card-header">
             <div>
               <h2 id="npr-permit-title">Non-Permanent Resident Stock by Permit Type (Quarterly)</h2>
-              <p class="card-sub">Tracks Work, Study, Dual Work/Study, and Asylum/Protected-Person stocks (2021–2026).</p>
+              <p class="card-sub" id="npr-permit-sub">Tracks Work, Study, Dual Work/Study, and Asylum/Protected-Person stocks.</p>
             </div>
             <span class="badge badge-aligned">Table 17-10-0121-01</span>
           </div>
@@ -215,7 +215,7 @@
       </section>
 
       <!-- TAB 3: HOUSING & ECONOMY -->
-      <section class="tab-panel" id="panel-economy" data-tab-panel="economy">
+      <section class="tab-panel" id="panel-economy" role="tabpanel" aria-labelledby="tab-economy" data-tab-panel="economy">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
@@ -259,13 +259,13 @@
       </section>
 
       <!-- TAB 4: AGE, CRIME & HEALTH -->
-      <section class="tab-panel" id="panel-social" data-tab-panel="social">
+      <section class="tab-panel" id="panel-social" role="tabpanel" aria-labelledby="tab-social" data-tab-panel="social">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
               <div>
                 <h2>Aging &amp; Fertility vs. Natural Population Change</h2>
-                <p class="card-sub">65+ population share vs. natural change %, colored by Total Fertility Rate (replacement = 2.1).</p>
+                <p class="card-sub" id="age-fertility-sub">65+ population share vs. natural change %, colored by Total Fertility Rate (replacement = 2.1).</p>
               </div>
               <span class="badge" id="badge-age">Loading…</span>
             </div>

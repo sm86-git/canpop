@@ -38,16 +38,21 @@ async function fetchJson(path) {
 }
 
 function readHashState(periods, latestPeriod) {
+  // Reset all hash-backed fields to defaults first so empty/partial hashes never leave stale state
+  state.tab = "balance";
+  state.period = latestPeriod;
+  state.includeTerritories = false;
+  state.scale = "pct";
+  state.focusGeo = "";
+
   const raw = window.location.hash.replace(/^#/, "");
-  if (!raw) {
-    state.period = latestPeriod;
-    return;
-  }
+  if (!raw) return;
+
   const params = new URLSearchParams(raw);
   const tab = params.get("tab");
   if (tab && VALID_TABS.has(tab)) state.tab = tab;
   const p = params.get("period");
-  state.period = p && periods.includes(p) ? p : latestPeriod;
+  if (p && periods.includes(p)) state.period = p;
   state.includeTerritories = params.get("terr") === "1";
   state.scale = params.get("scale") === "count" ? "count" : "pct";
   state.focusGeo = params.get("focus") || "";
@@ -189,20 +194,29 @@ function syncControlsFromState() {
   if (sel) sel.value = state.period;
   if (slider) slider.value = String(pIdx);
 
+  const setPressed = (id, isActive) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle("active", isActive);
+    el.setAttribute("aria-pressed", String(isActive));
+  };
+
   document.querySelectorAll("#preset-pills .pill").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.period === state.period);
+    const active = btn.dataset.period === state.period;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
   });
 
-  document.getElementById("btn-prov-only")?.classList.toggle("active", !state.includeTerritories);
-  document.getElementById("btn-with-terr")?.classList.toggle("active", state.includeTerritories);
-  document.getElementById("btn-scale-pct")?.classList.toggle("active", state.scale === "pct");
-  document.getElementById("btn-scale-count")?.classList.toggle("active", state.scale === "count");
-  document.getElementById("btn-trend-recent")?.classList.toggle("active", state.trendWindow === "recent");
-  document.getElementById("btn-trend-all")?.classList.toggle("active", state.trendWindow === "all");
-  document.getElementById("btn-corridor-heatmap")?.classList.toggle("active", state.corridorView === "heatmap");
-  document.getElementById("btn-corridor-bars")?.classList.toggle("active", state.corridorView === "bars");
-  document.getElementById("btn-afford-cpi")?.classList.toggle("active", state.affordMetric === "cpi");
-  document.getElementById("btn-afford-income")?.classList.toggle("active", state.affordMetric === "income");
+  setPressed("btn-prov-only", !state.includeTerritories);
+  setPressed("btn-with-terr", state.includeTerritories);
+  setPressed("btn-scale-pct", state.scale === "pct");
+  setPressed("btn-scale-count", state.scale === "count");
+  setPressed("btn-trend-recent", state.trendWindow === "recent");
+  setPressed("btn-trend-all", state.trendWindow === "all");
+  setPressed("btn-corridor-heatmap", state.corridorView === "heatmap");
+  setPressed("btn-corridor-bars", state.corridorView === "bars");
+  setPressed("btn-afford-cpi", state.affordMetric === "cpi");
+  setPressed("btn-afford-income", state.affordMetric === "income");
 
   // Populate focus jurisdiction selector for current period + scope
   const focusSel = document.getElementById("focus-select");
@@ -314,9 +328,22 @@ function wireEvents() {
     renderAll();
   });
 
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
+  const tabButtons = [...document.querySelectorAll(".tab-btn")];
+  tabButtons.forEach((btn, idx) => {
     btn.addEventListener("click", () => {
       state.tab = btn.dataset.tab;
+      renderAll();
+    });
+    btn.addEventListener("keydown", (evt) => {
+      if (evt.key !== "ArrowRight" && evt.key !== "ArrowLeft") return;
+      evt.preventDefault();
+      const nextIdx =
+        evt.key === "ArrowRight"
+          ? (idx + 1) % tabButtons.length
+          : (idx - 1 + tabButtons.length) % tabButtons.length;
+      const target = tabButtons[nextIdx];
+      state.tab = target.dataset.tab;
+      target.focus();
       renderAll();
     });
   });
@@ -353,9 +380,9 @@ function wireEvents() {
     renderAll();
   });
 
-  // Table header sorting
+  // Table header sorting (click + Enter/Space keyboard activation)
   document.querySelectorAll("#balance-table th[data-sort]").forEach((th) => {
-    th.addEventListener("click", () => {
+    const activateSort = () => {
       const key = th.dataset.sort;
       if (state.tableSort.key === key) {
         state.tableSort.dir = state.tableSort.dir === "asc" ? "desc" : "asc";
@@ -363,6 +390,13 @@ function wireEvents() {
         state.tableSort = { key, dir: key === "rank" || key === "geo" ? "asc" : "desc" };
       }
       renderAll();
+    };
+    th.addEventListener("click", activateSort);
+    th.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter" || evt.key === " ") {
+        evt.preventDefault();
+        activateSort();
+      }
     });
   });
 }

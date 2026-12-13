@@ -23,8 +23,11 @@ function sortRows(rows, sortState) {
     if (key === "geo") return a.label.localeCompare(b.label) * mult;
     const av = a[key];
     const bv = b[key];
-    if (av === null || av === undefined) return 1;
-    if (bv === null || bv === undefined) return -1;
+    const aNull = av === null || av === undefined;
+    const bNull = bv === null || bv === undefined;
+    if (aNull && bNull) return 0;
+    if (aNull) return 1;
+    if (bNull) return -1;
     return (av - bv) * mult;
   });
 }
@@ -52,7 +55,7 @@ export function renderTabBalance(balanceData, state, callbacks) {
   renderBalanceChart(filtered, state, callbacks);
   renderBalanceTable(filtered, state, callbacks);
   renderNprSplitChart(filtered, state, callbacks);
-  renderTrendChart(balanceData, filtered, state, callbacks);
+  renderTrendChart(balanceData, filtered, state);
 }
 
 function renderBalanceChart(rows, state, callbacks) {
@@ -180,6 +183,19 @@ function renderBalanceTable(rows, state, callbacks) {
   if (!tbody) return;
   const sorted = sortRows(rows, state.tableSort);
 
+  document.querySelectorAll("#balance-table th[data-sort]").forEach((th) => {
+    const baseLabel = th.dataset.baseLabel || th.textContent.replace(/\s*[▲▼]$/, "");
+    th.dataset.baseLabel = baseLabel;
+    if (th.dataset.sort === state.tableSort.key) {
+      const isAsc = state.tableSort.dir === "asc";
+      th.setAttribute("aria-sort", isAsc ? "ascending" : "descending");
+      th.textContent = `${baseLabel} ${isAsc ? "▲" : "▼"}`;
+    } else {
+      th.setAttribute("aria-sort", "none");
+      th.textContent = baseLabel;
+    }
+  });
+
   tbody.innerHTML = "";
   const makeCell = (text, cls = "", bold = false) => {
     const td = document.createElement("td");
@@ -196,6 +212,7 @@ function renderBalanceTable(rows, state, callbacks) {
 
   for (const r of sorted) {
     const tr = document.createElement("tr");
+    tr.tabIndex = 0;
     if (state.focusGeo) {
       tr.className = r.geo === state.focusGeo ? "focused" : "dimmed";
     }
@@ -208,6 +225,12 @@ function renderBalanceTable(rows, state, callbacks) {
     tr.appendChild(makeCell(fmtSignedPct(r.tot_pct, 2, r.tot), numNeg, true));
     tr.appendChild(makeCell(fmtChurn(r.churn), "num"));
     tr.addEventListener("click", () => callbacks.onToggleFocus(r.geo));
+    tr.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter" || evt.key === " ") {
+        evt.preventDefault();
+        callbacks.onToggleFocus(r.geo);
+      }
+    });
     tbody.appendChild(tr);
   }
 }
@@ -302,8 +325,10 @@ function renderTrendChart(balanceData, currentRows, state) {
   const el = document.getElementById("chart-trend");
   if (!el || !window.Plotly) return;
 
-  const minStartYear = state.trendWindow === "recent" ? 2015 : 1971;
-  const periods = balanceData.periods.filter((p) => parsePeriodYears(p)[0] >= minStartYear);
+  const periods =
+    state.trendWindow === "recent"
+      ? balanceData.periods.filter((p) => parsePeriodYears(p)[0] >= 2015)
+      : balanceData.periods;
   const labels = balanceData.labels;
 
   // Show Canada + focused jurisdiction (or top 2 + Ontario + British Columbia by default)

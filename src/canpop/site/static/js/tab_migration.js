@@ -299,9 +299,15 @@ function renderChurnQuadrant(rows, state, callbacks) {
 function renderNprPermits(migrationData, labels, state) {
   const el = document.getElementById("chart-npr-permits");
   const titleEl = document.getElementById("npr-permit-title");
+  const subEl = document.getElementById("npr-permit-sub");
   if (!el || !window.Plotly) return;
 
   const permits = migrationData.npr_permits;
+  if (subEl && permits?.dates?.length) {
+    const d0 = permits.dates[0].slice(0, 4);
+    const d1 = permits.dates[permits.dates.length - 1].slice(0, 4);
+    subEl.textContent = `Tracks Work, Study, Dual Work/Study, and Asylum/Protected-Person stocks (${d0}–${d1}).`;
+  }
   const targetGeo =
     state.focusGeo && permits.by_geo[state.focusGeo] ? state.focusGeo : "Canada";
   const series = permits.by_geo[targetGeo];

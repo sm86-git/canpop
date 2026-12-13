@@ -189,7 +189,34 @@ export function setBadge(el, status, text) {
   el.textContent = text;
 }
 
-export function renderEmptyState(containerId, title, detail, jumpYear = null, onJump = null) {
+export function formatYearRange(align) {
+  if (!align || align.availableMin === null || align.availableMax === null) {
+    return "No published years in this dataset.";
+  }
+  return `Available years: ${align.availableMin}–${align.availableMax}.`;
+}
+
+export function clampJumpPeriod(targetStartYear, availablePeriods) {
+  if (
+    targetStartYear === null ||
+    targetStartYear === undefined ||
+    !Array.isArray(availablePeriods) ||
+    !availablePeriods.length
+  ) {
+    return null;
+  }
+  const exact = `${targetStartYear}/${targetStartYear + 1}`;
+  if (availablePeriods.includes(exact)) return exact;
+  // Pick the closest available period whose start year <= targetStartYear
+  let best = null;
+  for (const p of availablePeriods) {
+    const [y0] = parsePeriodYears(p);
+    if (y0 <= targetStartYear) best = p;
+  }
+  return best || availablePeriods[availablePeriods.length - 1];
+}
+
+export function renderEmptyState(containerId, title, detail, jumpPeriod = null, onJump = null) {
   const el = document.getElementById(containerId);
   if (!el) return;
   if (window.Plotly) {
@@ -204,12 +231,12 @@ export function renderEmptyState(containerId, title, detail, jumpYear = null, on
   p.textContent = detail;
   box.appendChild(h);
   box.appendChild(p);
-  if (jumpYear && onJump) {
+  if (jumpPeriod && onJump) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "pill active";
-    btn.textContent = `Jump to ${jumpYear}/${jumpYear + 1}`;
-    btn.addEventListener("click", () => onJump(`${jumpYear}/${jumpYear + 1}`));
+    btn.textContent = `Jump to ${jumpPeriod}`;
+    btn.addEventListener("click", () => onJump(jumpPeriod));
     box.appendChild(btn);
   }
   el.appendChild(box);

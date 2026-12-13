@@ -8,10 +8,12 @@ import {
   FONT_MONO,
   PALETTE,
   baseLayout,
+  clampJumpPeriod,
   fmtCurrency,
   fmtFixed,
   fmtInt,
   fmtSignedPct,
+  formatYearRange,
   mountPlot,
   renderEmptyState,
   resolveSecondaryYear,
@@ -21,13 +23,16 @@ import {
 
 export function renderTabEconomy(balanceData, economyData, state, callbacks) {
   if (!economyData) {
+    for (const id of ["badge-housing", "badge-afford", "badge-gdp"]) {
+      setBadge(document.getElementById(id), "unavailable", "Not built");
+    }
     renderEmptyState(
       "chart-housing",
       "Economy dataset not included in this build",
       "Rebuild with --phases 1-4 to include Housing, CPI, Income, and GDP tables."
     );
-    renderEmptyState("chart-afford", "Economy dataset not included", "");
-    renderEmptyState("chart-gdp", "Economy dataset not included", "");
+    renderEmptyState("chart-afford", "Economy dataset not included", "Rebuild with --phases 1-4 to include CPI and Income.");
+    renderEmptyState("chart-gdp", "Economy dataset not included", "Rebuild with --phases 1-4 to include Provincial GDP.");
     return;
   }
 
@@ -38,12 +43,12 @@ export function renderTabEconomy(balanceData, economyData, state, callbacks) {
     .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
     .map((r) => ({ ...r, label: balanceData.labels[r.geo] || r.geo }));
 
-  renderHousingPanel(economyData.housing_starts, rows, state, callbacks);
-  renderAffordPanel(economyData, rows, state, callbacks);
-  renderGdpPanel(economyData.gdp, rows, state, callbacks);
+  renderHousingPanel(economyData.housing_starts, rows, balanceData.periods, state, callbacks);
+  renderAffordPanel(economyData, rows, balanceData.periods, state, callbacks);
+  renderGdpPanel(economyData.gdp, rows, balanceData.periods, state, callbacks);
 }
 
-function renderHousingPanel(housingData, rows, state, callbacks) {
+function renderHousingPanel(housingData, rows, availablePeriods, state, callbacks) {
   const el = document.getElementById("chart-housing");
   const badge = document.getElementById("badge-housing");
   if (!el || !window.Plotly) return;
@@ -52,6 +57,7 @@ function renderHousingPanel(housingData, rows, state, callbacks) {
   if (!periodMap) {
     const periods = housingData.periods || [];
     const latest = periods.length ? periods[periods.length - 1] : null;
+    const jumpTarget = latest ? clampJumpPeriod(Number(latest.split("/")[0]), availablePeriods) : null;
     setBadge(
       badge,
       "unavailable",
@@ -61,7 +67,7 @@ function renderHousingPanel(housingData, rows, state, callbacks) {
       "chart-housing",
       `Housing starts unavailable for ${state.period}`,
       housingData.note,
-      latest ? Number(latest.split("/")[0]) : null,
+      jumpTarget,
       callbacks.onJumpPeriod
     );
     return;
@@ -172,7 +178,7 @@ function renderHousingPanel(housingData, rows, state, callbacks) {
   });
 }
 
-function renderAffordPanel(economyData, rows, state, callbacks) {
+function renderAffordPanel(economyData, rows, availablePeriods, state, callbacks) {
   const el = document.getElementById("chart-afford");
   const badge = document.getElementById("badge-afford");
   const titleEl = document.getElementById("afford-title");
@@ -195,8 +201,8 @@ function renderAffordPanel(economyData, rows, state, callbacks) {
     renderEmptyState(
       "chart-afford",
       `${isCpi ? "Shelter CPI" : "Income"} data unavailable for ${state.period}`,
-      `${ds.note} Available years: ${align.availableMin}–${align.availableMax}.`,
-      align.availableMax,
+      `${ds.note} ${formatYearRange(align)}`,
+      clampJumpPeriod(align.availableMax, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;
@@ -218,7 +224,7 @@ function renderAffordPanel(economyData, rows, state, callbacks) {
       "chart-afford",
       `Provincial ${isCpi ? "Shelter CPI" : "income"} unavailable for ${align.matchedYear}`,
       ds.note,
-      align.availableMax,
+      clampJumpPeriod(align.availableMax, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;
@@ -289,7 +295,7 @@ function renderAffordPanel(economyData, rows, state, callbacks) {
   });
 }
 
-function renderGdpPanel(gdpData, rows, state, callbacks) {
+function renderGdpPanel(gdpData, rows, availablePeriods, state, callbacks) {
   const el = document.getElementById("chart-gdp");
   const badge = document.getElementById("badge-gdp");
   if (!el || !window.Plotly) return;
@@ -301,8 +307,8 @@ function renderGdpPanel(gdpData, rows, state, callbacks) {
     renderEmptyState(
       "chart-gdp",
       `Provincial GDP unavailable for ${state.period}`,
-      `${gdpData.note} Available years: ${align.availableMin}–${align.availableMax}.`,
-      align.availableMax,
+      `${gdpData.note} ${formatYearRange(align)}`,
+      clampJumpPeriod(align.availableMax, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;
@@ -318,12 +324,12 @@ function renderGdpPanel(gdpData, rows, state, callbacks) {
     .filter(Boolean);
 
   if (!pts.length) {
-    setBadge(badge, "unavailable", `YoY starts ${align.availableMin} (${align.availableMin}–${align.availableMax})`);
+    setBadge(badge, "unavailable", `YoY unavailable (${align.matchedYear})`);
     renderEmptyState(
       "chart-gdp",
       `YoY Real GDP per capita unavailable for ${align.matchedYear}`,
       "No consecutive prior year exists for YoY % computation in this selection.",
-      align.availableMax,
+      clampJumpPeriod(align.availableMax, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;
@@ -348,7 +354,7 @@ function renderGdpPanel(gdpData, rows, state, callbacks) {
       gdpYoy: fmtSignedPct(p.gdpYoy, 2),
     })),
     marker: {
-      size: pts.map((p) => 10 + Math.max(0, (p.gdpPc - 35000) / 3500)),
+      size: pts.map((p) => Math.min(34, 10 + Math.max(0, (p.gdpPc - 35000) / 3500))),
       color: pts.map((p) => (p.gdpPcYoy >= 0 ? PALETTE.positive : PALETTE.negative)),
       opacity: pts.map((p) => rowOpacity(p.geo, state.focusGeo)),
       line: { color: PALETTE.barEdge, width: 1.1 },

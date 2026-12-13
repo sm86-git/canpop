@@ -106,7 +106,8 @@ body {
   gap: 5px;
 }
 
-.control-group label {
+.control-group label,
+.control-group .control-label {
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;

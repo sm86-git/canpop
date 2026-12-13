@@ -7,8 +7,10 @@ import {
   FONT_MONO,
   PALETTE,
   baseLayout,
+  clampJumpPeriod,
   fmtFixed,
   fmtSignedPct,
+  formatYearRange,
   mountPlot,
   renderEmptyState,
   resolveSecondaryYear,
@@ -18,13 +20,16 @@ import {
 
 export function renderTabSocial(balanceData, socialData, state, callbacks) {
   if (!socialData) {
+    for (const id of ["badge-age", "badge-crime", "badge-health"]) {
+      setBadge(document.getElementById(id), "unavailable", "Not built");
+    }
     renderEmptyState(
       "chart-age-fertility",
       "Social dataset not included in this build",
       "Rebuild with --phases 1-4 to include Age, Fertility, Crime Severity, and Healthcare Access."
     );
-    renderEmptyState("chart-crime", "Social dataset not included", "");
-    renderEmptyState("chart-health", "Social dataset not included", "");
+    renderEmptyState("chart-crime", "Social dataset not included", "Rebuild with --phases 1-4 to include Crime Severity Index.");
+    renderEmptyState("chart-health", "Social dataset not included", "Rebuild with --phases 1-4 to include Healthcare Access.");
     return;
   }
 
@@ -35,14 +40,15 @@ export function renderTabSocial(balanceData, socialData, state, callbacks) {
     .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
     .map((r) => ({ ...r, label: balanceData.labels[r.geo] || r.geo }));
 
-  renderAgeFertilityPanel(socialData, rows, state, callbacks);
-  renderCrimePanel(socialData.crime, rows, state, callbacks);
-  renderHealthPanel(socialData, rows, state, callbacks);
+  renderAgeFertilityPanel(socialData, rows, balanceData.periods, state, callbacks);
+  renderCrimePanel(socialData.crime, rows, balanceData.periods, state, callbacks);
+  renderHealthPanel(socialData, rows, balanceData.periods, state, callbacks);
 }
 
-function renderAgeFertilityPanel(socialData, rows, state, callbacks) {
+function renderAgeFertilityPanel(socialData, rows, availablePeriods, state, callbacks) {
   const el = document.getElementById("chart-age-fertility");
   const badge = document.getElementById("badge-age");
+  const subEl = document.getElementById("age-fertility-sub");
   if (!el || !window.Plotly) return;
 
   const alignAge = resolveSecondaryYear(
@@ -63,7 +69,9 @@ function renderAgeFertilityPanel(socialData, rows, state, callbacks) {
     renderEmptyState(
       "chart-age-fertility",
       `Age structure unavailable for ${state.period}`,
-      socialData.age.note
+      `${socialData.age.note} ${formatYearRange(alignAge)}`,
+      clampJumpPeriod(alignAge.availableMax, availablePeriods),
+      callbacks.onJumpPeriod
     );
     return;
   }
@@ -72,9 +80,14 @@ function renderAgeFertilityPanel(socialData, rows, state, callbacks) {
   const hasTfr = alignTfr.status !== "unavailable";
   const tfrMap = hasTfr ? socialData.fertility.by_year[String(alignTfr.matchedYear)] || {} : {};
 
+  // Worst-of badge severity: amber (lagged) if TFR is unavailable or either series is lagged
+  const combinedStatus =
+    !hasTfr || alignAge.status === "lagged" || alignTfr.status === "lagged"
+      ? "lagged"
+      : "aligned";
   setBadge(
     badge,
-    hasTfr ? alignTfr.status : alignAge.status,
+    combinedStatus,
     `Age ${alignAge.matchedYear} · TFR ${alignTfr.badgeText}`
   );
 
@@ -114,6 +127,11 @@ function renderAgeFertilityPanel(socialData, rows, state, callbacks) {
     "Natural Change: <b>%{customdata.natPct}</b><extra></extra>";
 
   const colorByTfr = hasTfr && pts.some((p) => p.tfr !== null);
+  if (subEl) {
+    subEl.textContent = colorByTfr
+      ? "65+ population share vs. natural change %, colored by Total Fertility Rate (replacement = 2.1)."
+      : `65+ population share vs. natural change %, colored by Median Age (TFR ${alignTfr.badgeText}).`;
+  }
   const mappedPts = colorByTfr ? pts.filter((p) => p.tfr !== null) : pts;
   const unmappedPts = colorByTfr ? pts.filter((p) => p.tfr === null) : [];
 
@@ -201,7 +219,7 @@ function renderAgeFertilityPanel(socialData, rows, state, callbacks) {
   });
 }
 
-function renderCrimePanel(crimeData, rows, state, callbacks) {
+function renderCrimePanel(crimeData, rows, availablePeriods, state, callbacks) {
   const el = document.getElementById("chart-crime");
   const badge = document.getElementById("badge-crime");
   if (!el || !window.Plotly) return;
@@ -218,8 +236,8 @@ function renderCrimePanel(crimeData, rows, state, callbacks) {
     renderEmptyState(
       "chart-crime",
       `Crime Severity Index unavailable for ${state.period}`,
-      `${crimeData.note} Available years: ${align.availableMin}–${align.availableMax}.`,
-      align.availableMax,
+      `${crimeData.note} ${formatYearRange(align)}`,
+      clampJumpPeriod(align.availableMax, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;
@@ -334,7 +352,7 @@ function renderCrimePanel(crimeData, rows, state, callbacks) {
   });
 }
 
-function renderHealthPanel(socialData, rows, state, callbacks) {
+function renderHealthPanel(socialData, rows, availablePeriods, state, callbacks) {
   const el = document.getElementById("chart-health");
   const badge = document.getElementById("badge-health");
   if (!el || !window.Plotly) return;
@@ -358,8 +376,8 @@ function renderHealthPanel(socialData, rows, state, callbacks) {
     renderEmptyState(
       "chart-health",
       `CCHS Healthcare Access unavailable for ${state.period}`,
-      `${healthData.note} Available years: ${alignH.availableMin}–${alignH.availableMax}.`,
-      alignH.availableMax,
+      `${healthData.note} ${formatYearRange(alignH)}`,
+      clampJumpPeriod(alignH.availableMax, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;
@@ -369,8 +387,8 @@ function renderHealthPanel(socialData, rows, state, callbacks) {
     renderEmptyState(
       "chart-health",
       `Age structure unavailable for ${state.period}`,
-      socialData.age.note,
-      alignAge.availableMax,
+      `${socialData.age.note} ${formatYearRange(alignAge)}`,
+      clampJumpPeriod(alignAge.availableMax, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;
