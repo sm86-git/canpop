@@ -41,16 +41,24 @@ fi
 
 # Each deploy attempt gets its own retained bundle. The legacy artifact is
 # supported for the first comparison after upgrading the workflow.
+# Fail closed if the latest deployment's artifact is missing or expired (never silently fall back to an older run).
 name="canpop-release-$baseline_sha-$baseline_run-$deploy_attempt"
-names=$(gh api --paginate "repos/$repo/actions/runs/$baseline_run/artifacts?per_page=100" \
-  --jq '.artifacts[].name')
-if grep -Fxq "$name" <<< "$names"; then
+live_names=$(gh api --paginate "repos/$repo/actions/runs/$baseline_run/artifacts?per_page=100" \
+  --jq '.artifacts[] | select(.expired == false) | .name')
+if grep -Fxq "$name" <<< "$live_names"; then
   gh run download "$baseline_run" --repo "$repo" --name "$name" --dir "$target"
   (cd "$target" && shasum -a 256 -c site.tar.sha256)
   archive="$target/site.tar"
-else
+elif grep -Fxq "github-pages" <<< "$live_names"; then
   gh run download "$baseline_run" --repo "$repo" --name github-pages --dir "$target"
   archive="$target/artifact.tar"
+else
+  if [[ "${CANPOP_FIRST_RELEASE:-false}" == "true" ]]; then
+    printf 'Latest Pages deployment run %s has no unexpired artifact. Starting a fresh baseline via explicit first_release.\n' "$baseline_run"
+    exit 0
+  fi
+  printf 'Latest Pages deployment run %s has no unexpired baseline artifact. Recover the original bundle or dispatch with first_release=true.\n' "$baseline_run" >&2
+  exit 1
 fi
 mkdir "$target/site"
 tar -xf "$archive" -C "$target/site"

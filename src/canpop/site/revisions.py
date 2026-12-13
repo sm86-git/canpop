@@ -94,6 +94,133 @@ def _load_bundle(directory: Path, label: str) -> tuple[dict, dict]:
         raise ValueError(f"Cannot read {label} bundle at {directory}: {exc}") from exc
 
 
+SECONDARY_DATASETS: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "migration.json": (
+        ("corridors", "periods", "flows"),
+        ("npr_permits", "npr_permits.dates", "npr_permits.by_geo"),
+    ),
+    "economy.json": (
+        ("housing_starts", "housing_starts.periods", "housing_starts.by_period"),
+        ("cpi", "cpi.years", "cpi.by_year"),
+        ("gdp", "gdp.years", "gdp.by_year"),
+        ("income", "income.years", "income.by_year"),
+    ),
+    "social.json": (
+        ("age", "age.years", "age.by_year"),
+        ("fertility", "fertility.years", "fertility.by_year"),
+        ("crime", "crime.years", "crime.by_year"),
+        ("health", "health.years", "health.by_year"),
+    ),
+}
+
+
+def _nested_get(obj: dict, dotted: str) -> object:
+    cur: object = obj
+    for part in dotted.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            raise ValueError(f"Missing expected key {dotted!r}.")
+        cur = cur[part]
+    return cur
+
+
+def compare_secondary_bundles(previous_dir: Path, current_dir: Path) -> dict[str, dict[str, object]]:
+    """Verify non-regression and summarize revisions across migration, economy, and social JSONs."""
+    summary: dict[str, dict[str, object]] = {}
+    for filename, specs in SECONDARY_DATASETS.items():
+        prev_path = previous_dir / filename
+        curr_path = current_dir / filename
+        if not prev_path.exists() and not curr_path.exists():
+            continue
+        if prev_path.exists() and not curr_path.exists():
+            raise ValueError(f"Previously published dataset {filename} is missing from current bundle.")
+        if not prev_path.exists():
+            continue
+        try:
+            prev_obj = json.loads(prev_path.read_text(encoding="utf-8"))
+            curr_obj = json.loads(curr_path.read_text(encoding="utf-8"))
+        except (ValueError, OSError) as exc:
+            raise ValueError(f"Cannot read {filename}: {exc}") from exc
+        if (
+            not isinstance(prev_obj, dict)
+            or not isinstance(curr_obj, dict)
+            or prev_obj.get("schema_version") != 1
+            or curr_obj.get("schema_version") != 1
+        ):
+            raise ValueError(f"Unsupported schema version in {filename}. Expected 1.")
+
+        file_summary: dict[str, object] = {}
+        for label, keys_path, data_path in specs:
+            raw_old_keys = _nested_get(prev_obj, keys_path)
+            raw_new_keys = _nested_get(curr_obj, keys_path)
+            if not isinstance(raw_old_keys, list) or not isinstance(raw_new_keys, list):
+                raise ValueError(f"{filename} ({label}) key list is invalid.")
+            old_keys = [str(k) for k in raw_old_keys]
+            new_keys = [str(k) for k in raw_new_keys]
+            removed = sorted(set(old_keys) - set(new_keys))
+            if removed:
+                raise ValueError(
+                    f"{filename} ({label}) is missing previously published period/year(s): "
+                    f"{', '.join(removed[:5])}."
+                )
+            added = sorted(set(new_keys) - set(old_keys))
+            old_data = _nested_get(prev_obj, data_path)
+            new_data = _nested_get(curr_obj, data_path)
+            if not isinstance(old_data, dict) or not isinstance(new_data, dict):
+                raise ValueError(f"{filename} ({label}) data mapping is invalid.")
+            changed = 0
+            if label == "npr_permits":
+                removed_geos = sorted(set(old_data.keys()) - set(new_data.keys()))
+                if removed_geos:
+                    raise ValueError(
+                        f"{filename} ({label}) is missing previously published geographies: "
+                        f"{', '.join(removed_geos)}."
+                    )
+                old_idx = {d: i for i, d in enumerate(old_keys)}
+                new_idx = {d: i for i, d in enumerate(new_keys)}
+                for geo, old_series in old_data.items():
+                    new_series = new_data[geo]
+                    if not isinstance(old_series, dict) or not isinstance(new_series, dict):
+                        raise ValueError(f"{filename} ({label}) invalid series mapping for {geo!r}.")
+                    for k, old_vals in old_series.items():
+                        if k not in new_series or not isinstance(new_series[k], list):
+                            raise ValueError(
+                                f"{filename} ({label}) missing series {k!r} for {geo!r}."
+                            )
+                        new_vals = new_series[k]
+                        if len(old_vals) != len(old_keys) or len(new_vals) != len(new_keys):
+                            raise ValueError(
+                                f"{filename} ({label}) series length mismatch for {geo!r}.{k}."
+                            )
+                        for d, oi in old_idx.items():
+                            ni = new_idx[d]
+                            if old_vals[oi] != new_vals[ni]:
+                                changed += 1
+            else:
+                for key in old_keys:
+                    if key not in new_data:
+                        raise ValueError(
+                            f"{filename} ({label}) missing data entry for {key!r}."
+                        )
+                    old_entry = old_data.get(key)
+                    new_entry = new_data.get(key)
+                    if isinstance(old_entry, dict):
+                        if not isinstance(new_entry, dict):
+                            raise ValueError(
+                                f"{filename} ({label}) invalid mapping for {key!r}."
+                            )
+                        removed_geos = sorted(set(old_entry.keys()) - set(new_entry.keys()))
+                        if removed_geos:
+                            raise ValueError(
+                                f"{filename} ({label}) {key} is missing previously published "
+                                f"geographies: {', '.join(removed_geos)}."
+                            )
+                    if old_entry != new_entry:
+                        changed += 1
+            file_summary[label] = {"added": added, "changed": changed}
+        summary[filename] = file_summary
+    return summary
+
+
 def _markdown(report: dict) -> str:
     lines = ["# Canpop data revisions", ""]
     if report["baseline"] is None:
@@ -101,7 +228,13 @@ def _markdown(report: dict) -> str:
     else:
         lines.extend([f'Baseline built at {report["baseline"]}.', ""])
     added = ", ".join(report["added_periods"]) or "None"
+    sec_changed = sum(
+        int(meta["changed"])
+        for file_meta in report.get("secondary", {}).values()
+        for meta in file_meta.values()
+    )
     lines.extend([f"New periods · {added}", f'Changed values · {len(report["changes"])}',
+                  f"Changed secondary periods/series · {sec_changed}",
                   f'Changed source ZIP hashes · {len(report["sources"])}', ""])
     for entry in report["sources"]:
         lines.append(f'- Table {entry["table"]}')
@@ -127,10 +260,11 @@ def main(argv: list[str] | None = None) -> int:
         current, manifest = _load_bundle(args.current, "current")
         if args.first_release:
             previous_manifest = {}
-            report = {"added_periods": sorted(current["periods"]), "changes": []}
+            report = {"added_periods": sorted(current["periods"]), "changes": [], "secondary": {}}
         else:
             previous, previous_manifest = _load_bundle(args.previous, "baseline")
             report = compare_balance(previous, current)
+            report["secondary"] = compare_secondary_bundles(args.previous, args.current)
         old = {key: meta["sha256"] for key, meta in previous_manifest.get("source_zips", {}).items()}
         new = {key: meta["sha256"] for key, meta in manifest["source_zips"].items()}
         if old.keys() - new.keys():

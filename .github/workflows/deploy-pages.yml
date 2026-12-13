@@ -42,7 +42,7 @@ jobs:
         run: uv sync --frozen --python 3.12 --extra dev
 
       - name: Run fast offline unit tests before downloading data
-        run: uv run pytest -v -W error tests/test_alignment.py -k "not live" && uv run pytest -v -W error tests/test_datasets.py -k "validation_and_year_gap_guards"
+        run: uv run pytest -v -W error tests/test_alignment.py tests/test_revisions.py tests/test_datasets.py -k "alignment or compare or report or invalid or cli or secondary or validation_and_year_gap_guards or quarter_starts"
 
       - name: Build static site with fresh Statistics Canada data
         env:
@@ -114,11 +114,11 @@ jobs:
         run: uv sync --frozen --python 3.11 --extra dev
 
       - name: Run offline unit tests on Python 3.11
-        run: uv run pytest -v -W error tests/test_alignment.py tests/test_datasets.py -k "alignment or validation_and_year_gap_guards"
+        run: uv run pytest -v -W error tests/test_alignment.py tests/test_revisions.py tests/test_datasets.py -k "alignment or compare or report or invalid or cli or secondary or validation_and_year_gap_guards or quarter_starts"
 
   deploy:
     if: >-
-      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
       && needs.build.result == 'success'
       && (needs.test-py311.result == 'success' || needs.test-py311.result == 'skipped')
     environment:

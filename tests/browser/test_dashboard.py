@@ -80,7 +80,11 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
 
     url, directory = release_site
     manifest = json.loads((directory / "data" / "manifest.json").read_text())
+    economy = json.loads((directory / "data" / "economy.json").read_text())
+    housing_periods = set(economy.get("housing_starts", {}).get("periods", []))
     page = browser.new_page(viewport={"width": width, "height": height})
+    # Never send synthetic CI analytics traffic or couple deploy health to cloudflareinsights.com
+    page.route("**/static.cloudflareinsights.com/**", lambda route: route.fulfill(status=204, body=""))
     errors, console = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: console.append(f"{message.type} {message.text}"))
@@ -118,7 +122,10 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
             page.locator("#period-select").select_option(manifest["latest_period"])
             for tab, chart in TABS.items():
                 page.locator(f"#tab-{tab}").click()
-                expect(page.locator(f"#chart-{chart} .main-svg").first).to_be_visible()
+                if chart == "housing" and manifest["latest_period"] not in housing_periods:
+                    expect(page.locator("#chart-housing .empty-state")).to_be_visible()
+                else:
+                    expect(page.locator(f"#chart-{chart} .main-svg").first).to_be_visible()
                 _check_viewport(page)
             if width == 390:
                 page.locator("#tab-balance").click()
@@ -154,6 +161,7 @@ def test_share_view_reopens_chart_settings(browser, release_site, clipboard_avai
 
     url, _ = release_site
     with browser.new_context() as context:
+        context.route("**/static.cloudflareinsights.com/**", lambda route: route.fulfill(status=204, body=""))
         if clipboard_available:
             context.grant_permissions(["clipboard-read", "clipboard-write"], origin=url)
         else:

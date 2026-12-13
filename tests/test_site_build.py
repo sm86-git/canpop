@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -21,14 +22,23 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 JS_TEST_SCRIPT = Path(__file__).resolve().parent / "js_frontend_test.mjs"
 
 
-def test_build_site_all_phases_contract_and_payload_budget(tmp_path: Path) -> None:
+@pytest.fixture(scope="module")
+def built_full_site(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, object]]:
+    out_dir = tmp_path_factory.mktemp("full_site")
     manifest = build_site(
         data_dir=DATA_DIR,
-        out_dir=tmp_path,
+        out_dir=out_dir,
         phases={1, 2, 3, 4},
         refresh=False,
         skip_pngs=False,
     )
+    return out_dir, manifest
+
+
+def test_build_site_all_phases_contract_and_payload_budget(
+    built_full_site: tuple[Path, dict[str, object]],
+) -> None:
+    tmp_path, manifest = built_full_site
 
     assert manifest["latest_period"] >= "2025/2026"
     assert manifest["included_phases"] == [1, 2, 3, 4]
@@ -78,50 +88,60 @@ def test_build_site_all_phases_contract_and_payload_budget(tmp_path: Path) -> No
             dpi_x, dpi_y = im.info.get("dpi", (0, 0))
             assert dpi_x >= 249 and dpi_y >= 249
 
-    # Optional JS syntax + unit behavior checks when node is available
+
+def test_js_frontend_syntax_parity_and_renders(
+    built_full_site: tuple[Path, dict[str, object]],
+    tmp_path: Path,
+) -> None:
+    """Verify JS syntax, Python<->JS alignment parity vectors, and 880 panel renders."""
     node_bin = shutil.which("node")
-    if node_bin:
-        for js_file in sorted((tmp_path / "js").glob("*.js")):
-            res = subprocess.run(
-                [node_bin, "--check", str(js_file)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert res.returncode == 0, f"JS syntax error in {js_file.name}: {res.stderr}"
+    if not node_bin:
+        if os.environ.get("CI"):
+            pytest.fail("node is required in CI to run JS frontend verification.")
+        pytest.skip("node is not installed; skipping JS syntax and frontend tests.")
 
-        # Generate shared Python -> JS alignment parity vectors
-        parity_cases = [
-            ("2025/2026", [2015, 2020, 2024, 2025], "start_year", 2),
-            ("2025/2026", [2015, 2020, 2024, 2025], "end_year", 2),
-            ("2024/2025", [1982, 2024, 2025], "end_year", 2),
-            ("2025/2026", [2015, 2020, 2023], "start_year", 2),
-            ("2025/2026", [2015, 2020, 2022], "start_year", 2),
-            ("2025/2026", [2015, 2020, 2024], "start_year", 0),
-            ("1985/1986", [1991, 2025], "start_year", 2),
-            ("2025/2026", [], "start_year", 2),
-            ("2025/2026", [2020, 2023], "end_year", 3),
-        ]
-        vectors = [
-            {
-                "period": p,
-                "years": yrs,
-                "target_mode": mode,
-                "max_lag": lag,
-                "expected": resolve_secondary_year(p, yrs, mode, lag).to_dict(),
-            }
-            for p, yrs, mode, lag in parity_cases
-        ]
-        vectors_path = tmp_path / "alignment_vectors.json"
-        vectors_path.write_text(json.dumps(vectors), encoding="utf-8")
-
-        probe_res = subprocess.run(
-            [node_bin, str(JS_TEST_SCRIPT), str(tmp_path), str(vectors_path)],
+    site_dir, _ = built_full_site
+    for js_file in sorted((site_dir / "js").glob("*.js")):
+        res = subprocess.run(
+            [node_bin, "--check", str(js_file)],
             capture_output=True,
             text=True,
             check=False,
         )
-        assert probe_res.returncode == 0, f"JS frontend test failed:\n{probe_res.stderr}\n{probe_res.stdout}"
+        assert res.returncode == 0, f"JS syntax error in {js_file.name}: {res.stderr}"
+
+    # Generate shared Python -> JS alignment parity vectors
+    parity_cases = [
+        ("2025/2026", [2015, 2020, 2024, 2025], "start_year", 2),
+        ("2025/2026", [2015, 2020, 2024, 2025], "end_year", 2),
+        ("2024/2025", [1982, 2024, 2025], "end_year", 2),
+        ("2025/2026", [2015, 2020, 2023], "start_year", 2),
+        ("2025/2026", [2015, 2020, 2022], "start_year", 2),
+        ("2025/2026", [2015, 2020, 2024], "start_year", 0),
+        ("1985/1986", [1991, 2025], "start_year", 2),
+        ("2025/2026", [], "start_year", 2),
+        ("2025/2026", [2020, 2023], "end_year", 3),
+    ]
+    vectors = [
+        {
+            "period": p,
+            "years": yrs,
+            "target_mode": mode,
+            "max_lag": lag,
+            "expected": resolve_secondary_year(p, yrs, mode, lag).to_dict(),
+        }
+        for p, yrs, mode, lag in parity_cases
+    ]
+    vectors_path = tmp_path / "alignment_vectors.json"
+    vectors_path.write_text(json.dumps(vectors), encoding="utf-8")
+
+    probe_res = subprocess.run(
+        [node_bin, str(JS_TEST_SCRIPT), str(site_dir), str(vectors_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert probe_res.returncode == 0, f"JS frontend test failed:\n{probe_res.stderr}\n{probe_res.stdout}"
 
 
 def test_build_site_single_pass_core_reads_and_cli_main(

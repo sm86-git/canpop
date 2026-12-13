@@ -99,3 +99,54 @@ def test_cli_requires_baseline_or_explicit_bootstrap(tmp_path, capsys):
     assert main(args + ["--first-release"]) == 0
     report = json.loads((out / "revisions.json").read_text())
     assert report["baseline"] is None
+
+
+def test_secondary_bundle_regression_and_change_detection(tmp_path):
+    previous, current, out = [tmp_path / name for name in ("previous", "current", "reports")]
+    write_bundle(previous, "a" * 64, "then")
+    write_bundle(current, "a" * 64, "now")
+    econ_prev = {
+        "schema_version": 1,
+        "housing_starts": {"periods": ["2023/2024"], "by_period": {"2023/2024": {"Alberta": 100}}},
+        "cpi": {"years": [2024], "by_year": {"2024": {"Alberta": {"all": 2.0, "shelter": 4.0}}}},
+        "gdp": {"years": [2024], "by_year": {"2024": {"Alberta": {"pc": 75000, "pc_yoy": -1.0, "gdp_yoy": 3.0}}}},
+        "income": {"years": [2024], "by_year": {"2024": {"Alberta": 85000}}},
+    }
+    econ_curr = deepcopy(econ_prev)
+    econ_curr["gdp"]["by_year"]["2024"]["Alberta"]["pc_yoy"] = -0.8
+    (previous / "economy.json").write_text(json.dumps(econ_prev), encoding="utf-8")
+    (current / "economy.json").write_text(json.dumps(econ_curr), encoding="utf-8")
+
+    assert main(["--previous", str(previous), "--current", str(current), "--out", str(out)]) == 0
+    report = json.loads((out / "revisions.json").read_text())
+    assert report["secondary"]["economy.json"]["gdp"]["changed"] == 1
+
+    # Dropping a previously published year in economy.json must fail non-regression check
+    econ_bad = deepcopy(econ_prev)
+    econ_bad["cpi"]["years"] = []
+    econ_bad["cpi"]["by_year"] = {}
+    (current / "economy.json").write_text(json.dumps(econ_bad), encoding="utf-8")
+    assert main(["--previous", str(previous), "--current", str(current), "--out", str(out)]) == 1
+
+    # Dropping a geography inside an existing year must also fail non-regression check
+    econ_drop_geo = deepcopy(econ_prev)
+    econ_drop_geo["gdp"]["by_year"]["2024"] = {}
+    (current / "economy.json").write_text(json.dumps(econ_drop_geo), encoding="utf-8")
+    assert main(["--previous", str(previous), "--current", str(current), "--out", str(out)]) == 1
+
+    # Missing category key in migration.json npr_permits must exit 1 cleanly (no IndexError)
+    (current / "economy.json").write_text(json.dumps(econ_prev), encoding="utf-8")
+    mig_prev = {
+        "schema_version": 1,
+        "periods": ["2023/2024"],
+        "flows": {"2023/2024": [[0, 1, 100]]},
+        "npr_permits": {
+            "dates": ["2024-07-01"],
+            "by_geo": {"Ontario": {"total": [100], "work_only": [50]}},
+        },
+    }
+    mig_bad = deepcopy(mig_prev)
+    del mig_bad["npr_permits"]["by_geo"]["Ontario"]["work_only"]
+    (previous / "migration.json").write_text(json.dumps(mig_prev), encoding="utf-8")
+    (current / "migration.json").write_text(json.dumps(mig_bad), encoding="utf-8")
+    assert main(["--previous", str(previous), "--current", str(current), "--out", str(out)]) == 1
