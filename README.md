@@ -126,6 +126,14 @@ uv sync --extra dev
 uv run pytest -v -W error               # Warning-free test run across all 55 periods, loaders & JS
 ```
 
+To compare two complete builds, pass the directories containing their manifests and payloads.
+
+```bash
+uv run python -m canpop.site.revisions --previous previous/data --current site/data --out reports
+```
+
+The Markdown report summarizes revisions. The JSON report lists all changed balance values and separates source ZIP hash changes from changes in the published observations. Missing historical coverage fails the comparison. For a first release, use `--first-release` in place of `--previous`.
+
 **Fork & self-host on GitHub Pages:**
 1. Fork this repository with default branch `main`.
 2. In **Settings → Pages → Build and deployment → Source**, choose **GitHub Actions**.
