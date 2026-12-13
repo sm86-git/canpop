@@ -14,22 +14,22 @@ from matplotlib.patches import Patch
 
 from canpop.data import DemographicDataset, PROVINCES, TERRITORY_COMBINED
 
-# Editorial visual palette
-BG_COLOR = "#F7F3EB"
-COLOR_INTERPROV = "#C87D44"  # Terracotta orange
-COLOR_INTL = "#3B86A8"       # Steel teal
-COLOR_NATURAL = "#7A5A9E"    # Muted purple
-COLOR_RESIDUAL = "#9A9892"   # Warm neutral gray (historical intercensal residuals only)
+# Civic Crisp visual palette
+BG_COLOR = "#FFFFFF"
+COLOR_INTERPROV = "#D97706"  # Civic amber
+COLOR_INTL = "#2563EB"       # Cobalt blue
+COLOR_NATURAL = "#0D9488"    # Teal
+COLOR_RESIDUAL = "#94A3B8"   # Slate gray (historical intercensal residuals only)
 
-COLOR_TEXT_PRIMARY = "#1B222A"
-COLOR_TEXT_SECONDARY = "#4D5257"
-COLOR_TEXT_MUTED = "#686C70"
-COLOR_NEGATIVE = "#9E3B2B"
-COLOR_ZERO_LINE = "#24282E"
-COLOR_BAR_EDGE = "#2B2E33"
-COLOR_GRID = "#DDD5C6"
-COLOR_ROW_LINE = "#EAE3D5"
-COLOR_DIAMOND = "#181C21"
+COLOR_TEXT_PRIMARY = "#0F172A"
+COLOR_TEXT_SECONDARY = "#475569"
+COLOR_TEXT_MUTED = "#64748B"
+COLOR_NEGATIVE = "#DC2626"
+COLOR_ZERO_LINE = "#0F172A"
+COLOR_BAR_EDGE = "#334155"
+COLOR_GRID = "#E2E8F0"
+COLOR_ROW_LINE = "#F1F5F9"
+COLOR_DIAMOND = "#0F172A"
 
 
 def _pick_font(candidates: list[str], fallback: str) -> str:
@@ -406,7 +406,7 @@ def _build_demographic_figure(
             [0.01, 1.0],
             [1.004, 1.004],
             transform=ax_table.transAxes,
-            color="#BDB5A5",
+            color="#CBD5E1",
             linewidth=0.9,
             clip_on=False,
         )
@@ -481,8 +481,8 @@ def _build_demographic_figure(
         title_artist = fig.text(
             title_x,
             0.942,
-            "THE CANADIAN DEMOGRAPHIC BALANCE",
-            fontsize=20.5,
+            "Canadian Demographic Balance",
+            fontsize=21.5,
             fontfamily=sans_stack,
             fontweight="bold",
             color=COLOR_TEXT_PRIMARY,
