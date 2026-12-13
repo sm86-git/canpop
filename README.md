@@ -17,7 +17,7 @@ Python pipeline and static 5-tab dashboard that breaks down Canadian provincial 
 
 ## Why This Exists
 
-Headline population growth rates hide opposing drivers underneath. In 2025/2026, British Columbia (+0.14%) grew slightly because interprovincial arrivals offset net international outflows (−987), while New Brunswick (+1.01%) grew because international inflows outweighed natural decline (−2,574) alongside 2.8% gross interprovincial mobility (12,218 arrivals and 12,235 departures).
+Headline population growth rates hide opposing drivers underneath. In 2025/2026, British Columbia (+0.14%) grew slightly as interprovincial arrivals (+6,928) and natural increase (+2,113) offset net international outflows (−987), while New Brunswick (+1.01%) grew because international inflows outweighed natural decline (−2,574) alongside 2.8% gross interprovincial mobility (12,218 arrivals and 12,235 departures).
 
 Comparing demographic flows against housing starts, shelter inflation, real GDP per capita, crime severity, and primary healthcare access normally means manually joining 13 Statistics Canada tables with different calendars (July–July, quarterly, and annual), mixed scalar units, geography suffix conventions, and uneven publication lags. `canpop` automates the download, parsing, reconciliation checks, and static site build (~120 KB gzipped JSON payloads, with Plotly.js 2.35.2 loaded from CDN via Subresource Integrity).
 
@@ -78,7 +78,7 @@ See the [dashboard roadmap](docs/roadmap.md) for planned usability work and futu
 
 ## Quick Start
 
-**Prerequisites:** Python 3.11+ and [`uv`](https://docs.astral.sh/uv/).
+**Prerequisites:** Python 3.11+ and [`uv`](https://docs.astral.sh/uv/) (plus Node.js if running the JS frontend tests).
 
 ```bash
 git clone https://github.com/sm86-git/canpop.git
@@ -143,7 +143,7 @@ The Markdown report summarizes revisions. The JSON report lists all changed bala
 **Fork & self-host on GitHub Pages:**
 1. Fork this repository with default branch `main`.
 2. In **Settings → Pages → Build and deployment → Source**, choose **GitHub Actions**.
-3. [deploy-pages.yml](.github/workflows/deploy-pages.yml) runs offline checks, refreshes StatCan ZIPs, builds `./site/` (recording UTC build time and per-ZIP SHA-256 hashes in `data/manifest.json`), runs `pytest -v -W error`, and deploys on `push` to `main`, manual dispatch, or the 1st of each month. *(Note: GitHub pauses scheduled workflows on public repos after 60 days without repo activity; trigger manually via `workflow_dispatch` if needed.)*
+3. For the **first deployment** on a new fork, run [deploy-pages.yml](.github/workflows/deploy-pages.yml) manually via **Actions → Run workflow** on `main` with **Start a baseline if this repository has never deployed Pages** (`first_release: true`) checked. After that initial baseline exists, `deploy-pages.yml` automatically runs offline checks, refreshes StatCan ZIPs, builds `./site/` (recording UTC build time and per-ZIP SHA-256 hashes in `data/manifest.json`), verifies accounting/revisions and Chromium rendering, and deploys on `push` to `main`, manual dispatch, or the 1st of each month. *(Note: GitHub pauses scheduled workflows on public repos after 60 days without repo activity; if prior artifacts expire past 90 days, trigger `workflow_dispatch` with `first_release: true`.)*
 
 ## Inspiration
 
@@ -158,7 +158,7 @@ The flagship diverging stacked bar layout is visually inspired by the 50-state *
 
 The Pages workflow compares each fresh build against the artifact from the latest successful deployment. It checks the accounting, historical coverage, and Chromium rendering before uploading the candidate site. Each successful build includes a revision report in the Actions summary. The **canpop-release** artifact retains the exact Pages tar archive, its SHA-256 digest, and the reports for up to 90 days, subject to repository retention settings. Preserve a separate copy if you need a longer recovery window. The original short-lived **github-pages** artifact supports the first comparison after upgrading the workflow.
 
-For a repository's first deployment, manually dispatch the workflow on `main` and enable **Start a baseline if this repository has never deployed Pages**. An expired or missing artifact for a known deployment fails closed. Recover the original bundle before resuming releases.
+For a repository's first deployment, manually dispatch the workflow on `main` and enable **Start a baseline if this repository has never deployed Pages** (`first_release: true`). An expired or missing artifact for the latest known deployment fails closed on automated runs (never silently falling back to an older run); either recover the original bundle or explicitly re-bootstrap a new baseline via `workflow_dispatch` with `first_release: true`.
 
 To restore and verify the most recent successful bundle locally without refreshing Statistics Canada data, use an authenticated GitHub CLI. Set `recovery_dir` to an empty scratch directory.
 

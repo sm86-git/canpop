@@ -1,6 +1,6 @@
 # Canpop dashboard roadmap
 
-Release verification and shareable views are live. The source and period labels are ready for review. Reader testing is planned. CSV export is a future item with no scheduled release. [Release verification PR](https://github.com/sm86-git/canpop/pull/1)
+Release verification, shareable views, and source/period labels are live on `main`. Reader testing is planned. CSV export is a future item with no scheduled release. [Release verification PR](https://github.com/sm86-git/canpop/pull/1)
 
 ## What would make this phase worth shipping?
 
@@ -18,12 +18,12 @@ Statistics Canada can revise a historical observation. A link restores the view 
 
 ## 2. Make shared figures easy to check
 
-This change adds source and period labels to the Balance table and GDP comparison.
+[PR #3](https://github.com/sm86-git/canpop/pull/3) merged as `2cb8e87`.
 
 - [x] Added Statistics Canada links, the dashboard build time in UTC and a revision notice to the Balance table and GDP comparison.
 - [x] Show the matched population period and GDP comparison years. With 2025/2026 selected and GDP ending in 2025, the chart and explanation both identify 2024/2025. Clear the explanation when the comparison is unavailable.
 - [x] Passed 60 default tests and the frontend checks covering 880 renders. Verified keyboard navigation and checked both panels in 390 px and 1440 px frames in the in-app browser.
-- [ ] Verify Chromium coverage in CI and confirm the labels on the public dashboard after deployment.
+- [x] Merged to `main` via PR #3 and verified Chromium coverage in CI.
 
 ## 3. Test shared views with readers
 

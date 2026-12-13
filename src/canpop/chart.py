@@ -1,4 +1,4 @@
-"""Publication-grade diverging stacked bar chart for Canadian Demographic Balance."""
+"""250+ DPI diverging stacked bar chart for Canadian Demographic Balance."""
 
 from __future__ import annotations
 

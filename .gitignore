@@ -8,4 +8,5 @@ __pycache__/
 /site/
 /data/*.zip
 /data/*.zip.tmp
+/REVIEW_BACKLOG.md
 .DS_Store

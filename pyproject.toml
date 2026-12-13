@@ -31,9 +31,22 @@ dev = [
 canpop = "canpop.cli:main"
 canpop-build-site = "canpop.site.build:main"
 
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/scripts",
+    "/docs",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+]
+exclude = ["**/.DS_Store"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/canpop"]
 artifacts = ["src/canpop/site/static/**"]
+exclude = ["**/.DS_Store"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
