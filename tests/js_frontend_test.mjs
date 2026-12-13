@@ -9,8 +9,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const siteDir = process.argv[2];
+const vectorsPath = process.argv[3];
 if (!siteDir) {
-  throw new Error("Usage: node tests/js_frontend_test.mjs <built_site_dir>");
+  throw new Error("Usage: node tests/js_frontend_test.mjs <built_site_dir> [alignment_vectors.json]");
 }
 
 // Minimal DOM shim supporting createElement, textContent, innerHTML, className,
@@ -168,12 +169,32 @@ const migration = readJson("migration.json");
 const economy = readJson("economy.json");
 const social = readJson("social.json");
 
-// 1. resolveSecondaryYear validation & edge cases
+// 1. resolveSecondaryYear validation, edge cases, and Python <-> JS parity vectors
 assert.throws(() => theme.resolveSecondaryYear("2025/2026", [2025], "start_year", -1));
 assert.throws(() => theme.resolveSecondaryYear("2025/2026", [2025], "mid_year", 2));
 assert.equal(theme.clampJumpPeriod(2026, balance.periods), balance.latest_period);
 assert.equal(theme.clampJumpPeriod(null, balance.periods), null);
 assert.ok(!theme.formatYearRange(theme.resolveSecondaryYear("2025/2026", [])).includes("null"));
+
+if (vectorsPath) {
+  const vectors = JSON.parse(fs.readFileSync(vectorsPath, "utf8"));
+  for (const v of vectors) {
+    const got = theme.resolveSecondaryYear(v.period, v.years, v.target_mode, v.max_lag);
+    assert.deepEqual(
+      {
+        status: got.status,
+        target_year: got.targetYear,
+        matched_year: got.matchedYear,
+        lag_years: got.lagYears,
+        available_min: got.availableMin,
+        available_max: got.availableMax,
+        badge_text: got.badgeText,
+      },
+      v.expected,
+      `Python/JS alignment parity drift on ${JSON.stringify(v)}`
+    );
+  }
+}
 
 // 2. Phase-1-only missing secondary datasets set "Not built" badges (never stuck "Loading…")
 const baseState = {
@@ -245,17 +266,73 @@ assert.ok(
 );
 assert.equal(ageCall95.traces[1].name, "TFR unavailable");
 
-// 5. Tab 5 spot checks on 2025/2026 & 1971/1972 (insufficient 4-yr window -> clean empty-state -> recovers cleanly)
+// 5. Tab 5 spot checks on 2025/2026, 1971/1972, and 1997/1998 (shrinking-pop Coverage ×)
 renderTabSignals(balance, migration, economy, social, { ...baseState, period: "1971/1972" }, noopCallbacks);
 assert.equal(elements.get("chart-housing-backlog").querySelectorAll(".empty-state").length, 1);
 assert.equal(elements.get("chart-npr-share").querySelectorAll(".empty-state").length, 1);
 
-renderTabSignals(balance, migration, economy, social, baseState, noopCallbacks);
+// 1997/1998 Coverage ×: shrinking-pop NL must be omitted with annotation (never plotted as red null bar)
+renderTabSignals(
+  balance,
+  migration,
+  economy,
+  social,
+  { ...baseState, period: "1997/1998", backlogMode: "ratio" },
+  noopCallbacks
+);
+const backlog97 = plotCalls.get("chart-housing-backlog");
+assert.ok(
+  !backlog97.traces[0].y.includes("Newfoundland & Lab."),
+  "Shrinking-population NL must not be plotted as a null bar in Coverage × mode"
+);
+assert.ok(
+  backlog97.traces[0].x.every((v) => v !== null && Number.isFinite(v)),
+  "Coverage × bars must contain only finite positive ratios"
+);
+assert.ok(
+  (backlog97.layout.annotations || []).some((a) => a.text.includes("Newfoundland")),
+  "Expected omission note for shrinking-population province in Coverage × mode"
+);
+
+// Pin 2025/2026 spot checks so future StatCan releases don't break historical assertions
+renderTabSignals(balance, migration, economy, social, { ...baseState, period: "2025/2026" }, noopCallbacks);
 assert.equal(elements.get("chart-housing-backlog").querySelectorAll(".empty-state").length, 0);
 assert.equal(elements.get("chart-npr-share").querySelectorAll(".empty-state").length, 0);
 const nprShareCall = plotCalls.get("chart-npr-share");
 assert.equal(nprShareCall.traces.length, 4);
-assert.equal(nprShareCall.traces[0].y[0], "Quebec", "Quebec should rank #1 in Asylum share of NPRs");
+assert.equal(nprShareCall.traces[0].y[0], "Quebec", "Quebec should rank #1 in Asylum share of NPRs in 2025/2026");
+
+// Tab 5B Support Ratio cursor must align with Tab 4 Age start_year (2025 on 2025/2026), while Tab 5C GDP cursor aligns on end_year (2025 on 2024/2025)
+const supportCall = plotCalls.get("chart-support-ratio");
+assert.equal(supportCall.layout.shapes[0].x0, 2025, "Support Ratio cursor must match Tab 4 start_year");
+
+// Tab 5D NPR Share must enforce max_lag=2 and never time-travel forward on missing dates
+const trimmedMigration = {
+  ...migration,
+  npr_permits: {
+    ...migration.npr_permits,
+    dates: ["2021-07-01", "2026-07-01"],
+  },
+};
+renderTabSignals(balance, trimmedMigration, economy, social, { ...baseState, period: "2021/2022" }, noopCallbacks);
+assert.equal(
+  elements.get("badge-npr-share").textContent.startsWith("2021-07-01"),
+  true,
+  "Missing 2022-07-01 must lag backward to 2021-07-01, never jump forward to 2026-07-01"
+);
+const staleMigration = {
+  ...migration,
+  npr_permits: {
+    ...migration.npr_permits,
+    dates: ["2021-07-01", "2022-07-01"],
+  },
+};
+renderTabSignals(balance, staleMigration, economy, social, { ...baseState, period: "2025/2026" }, noopCallbacks);
+assert.equal(
+  elements.get("chart-npr-share").querySelectorAll(".empty-state").length,
+  1,
+  "NPR permit gap > 2 years must render empty-state card"
+);
 
 // 6. Full 55-period × 5-tab × 2-scope sweep: zero runtime TypeErrors
 let renders = 0;

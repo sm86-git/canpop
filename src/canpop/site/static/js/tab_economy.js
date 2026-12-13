@@ -128,7 +128,7 @@ function renderHousingPanel(housingData, rows, availablePeriods, state, callback
     hovertemplate:
       "<b>%{customdata.label}</b><br>" +
       "Housing Starts: %{customdata.starts} (%{customdata.starts1k} / 1k pop)<br>" +
-      "Implied HH Demand (ΔPop ÷ 2.4): %{customdata.demand1k} / 1k pop<br>" +
+      "Illustrative Demand (ΔPop ÷ 2.4): %{customdata.demand1k} / 1k pop<br>" +
       "Pop Growth: %{customdata.totPct}<extra></extra>",
   };
 
@@ -155,7 +155,7 @@ function renderHousingPanel(housingData, rows, availablePeriods, state, callback
       },
     ],
     xaxis: {
-      title: { text: "Implied Household Formation (ΔPop ÷ 2.4 per 1,000)", font: { size: 11, color: PALETTE.textSec } },
+      title: { text: "Illustrative Household Demand (ΔPop ÷ 2.4 per 1,000)", font: { size: 11, color: PALETTE.textSec } },
       range: [minX, maxAxis],
       zeroline: true,
       zerolinecolor: PALETTE.zeroLine,
@@ -301,6 +301,12 @@ function renderGdpPanel(gdpData, rows, availablePeriods, state, callbacks) {
   if (!el || !window.Plotly) return;
 
   const align = resolveSecondaryYear(state.period, gdpData.years, gdpData.target_mode, gdpData.max_lag_years);
+  const jumpStart =
+    align.availableMax !== null
+      ? gdpData.target_mode === "end_year"
+        ? align.availableMax - 1
+        : align.availableMax
+      : null;
 
   if (align.status === "unavailable") {
     setBadge(badge, align.status, align.badgeText);
@@ -308,7 +314,7 @@ function renderGdpPanel(gdpData, rows, availablePeriods, state, callbacks) {
       "chart-gdp",
       `Provincial GDP unavailable for ${state.period}`,
       `${gdpData.note} ${formatYearRange(align)}`,
-      clampJumpPeriod(align.availableMax, availablePeriods),
+      clampJumpPeriod(jumpStart, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;
@@ -329,7 +335,7 @@ function renderGdpPanel(gdpData, rows, availablePeriods, state, callbacks) {
       "chart-gdp",
       `YoY Real GDP per capita unavailable for ${align.matchedYear}`,
       "No consecutive prior year exists for YoY % computation in this selection.",
-      clampJumpPeriod(align.availableMax, availablePeriods),
+      clampJumpPeriod(jumpStart, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;

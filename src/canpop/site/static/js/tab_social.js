@@ -405,7 +405,14 @@ function renderHealthPanel(socialData, rows, availablePeriods, state, callbacks)
       if (!h || !a || h.without_p === null || h.without_p === undefined || a.s65 === null || a.s65 === undefined) {
         return null;
       }
-      return { ...r, withoutP: h.without_p, withP: h.with_p, s65: a.s65 };
+      return {
+        ...r,
+        withoutP: h.without_p,
+        withP: h.with_p,
+        ciLo: h.ci_lo ?? null,
+        ciHi: h.ci_hi ?? null,
+        s65: a.s65,
+      };
     })
     .filter(Boolean);
 
@@ -416,7 +423,10 @@ function renderHealthPanel(socialData, rows, availablePeriods, state, callbacks)
   }
 
   const terrNote = state.includeTerritories && pts.length < rows.length ? " · provinces only" : "";
-  setBadge(badge, alignH.status, `${alignH.badgeText}${terrNote}`);
+  const combinedStatus =
+    alignH.status === "lagged" || alignAge.status === "lagged" ? "lagged" : "aligned";
+  const ageSuffix = alignAge.status === "lagged" ? ` · Age ${alignAge.badgeText}` : "";
+  setBadge(badge, combinedStatus, `${alignH.badgeText}${ageSuffix}${terrNote}`);
 
   const trace = {
     type: "scatter",
@@ -431,6 +441,10 @@ function renderHealthPanel(socialData, rows, availablePeriods, state, callbacks)
       label: p.label,
       withoutP: fmtFixed(p.withoutP, 1, "%"),
       withP: fmtFixed(p.withP, 1, "%"),
+      ciRange:
+        p.ciLo !== null && p.ciHi !== null
+          ? `95% CI: ${fmtFixed(p.ciLo, 1, "%")}–${fmtFixed(p.ciHi, 1, "%")}`
+          : "95% CI: unavailable",
       s65: fmtFixed(p.s65, 1, "%"),
       totPct: fmtSignedPct(p.tot_pct, 2, p.tot),
     })),
@@ -452,7 +466,8 @@ function renderHealthPanel(socialData, rows, availablePeriods, state, callbacks)
     },
     hovertemplate:
       "<b>%{customdata.label}</b><br>" +
-      `Without Regular Provider (${alignH.matchedYear}): <b>%{customdata.withoutP}</b> (With: %{customdata.withP})<br>` +
+      `Without Regular Provider (${alignH.matchedYear}): <b>%{customdata.withoutP}</b> (%{customdata.ciRange})<br>` +
+      "With Regular Provider: %{customdata.withP}<br>" +
       `65+ Share (${alignAge.matchedYear}): %{customdata.s65}<br>` +
       `Pop Growth (${state.period}): %{customdata.totPct}<extra></extra>`,
   };

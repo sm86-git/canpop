@@ -117,7 +117,7 @@
                 <h2>Components of Population Growth</h2>
                 <p class="card-sub">Click any bar or table row to highlight that jurisdiction across all tabs.</p>
               </div>
-              <span class="badge badge-aligned" id="badge-balance">Exact Reconciliation (0 diff)</span>
+              <span class="badge badge-aligned" id="badge-balance">Reconciled (0 diff)</span>
             </div>
             <div id="chart-balance" class="chart-box chart-tall"></div>
           </article>
@@ -223,8 +223,8 @@
           <article class="card">
             <div class="card-header">
               <div>
-                <h2>Housing Starts vs. Implied Household Formation</h2>
-                <p class="card-sub">Exact 4-quarter July–June housing starts per 1,000 pop vs. Net Pop Change ÷ 2.4 per 1,000.</p>
+                <h2>Housing Starts vs. Illustrative Household Demand</h2>
+                <p class="card-sub">Exact 4-quarter July–June housing starts per 1,000 pop vs. ΔPop ÷ 2.4 per 1,000 (illustrative constant benchmark; household sizes vary across provinces and decades).</p>
               </div>
               <span class="badge" id="badge-housing">Loading…</span>
             </div>
@@ -253,7 +253,7 @@
           <div class="card-header">
             <div>
               <h2>Population Growth vs. Real GDP per Capita Growth</h2>
-              <p class="card-sub">Chained (2017 $) provincial GDP divided by July 1 population — separates headcount growth from living standards.</p>
+              <p class="card-sub">Chained (2017 $) provincial GDP ÷ July 1 pop, paired on period end year so YoY matches the July-to-July denominator. Chained levels are not strictly comparable across provinces.</p>
             </div>
             <span class="badge" id="badge-gdp">Loading…</span>
           </div>
@@ -291,7 +291,7 @@
           <div class="card-header">
             <div>
               <h2>Healthcare Access: Adults Without a Regular Provider vs. Aging &amp; Growth</h2>
-              <p class="card-sub">CCHS adults (18+) without a regular healthcare provider vs. 65+ population share; colored by annual pop growth %.</p>
+              <p class="card-sub">CCHS adults (18+) without a regular healthcare provider (hover for 95% CIs; 2020 reflects COVID collection changes) vs. 65+ share; Canada benchmark excludes territories.</p>
             </div>
             <span class="badge" id="badge-health">Loading…</span>
           </div>
@@ -306,7 +306,7 @@
             <div class="card-header">
               <div>
                 <h2 id="housing-backlog-title">Rolling 4-Year Cumulative Housing Balance</h2>
-                <p class="card-sub">4-year housing starts vs. implied household demand (ΣΔPop ÷ 2.4) — exposes multi-year backlogs behind single-year numbers.</p>
+                <p class="card-sub">4-year housing starts vs. illustrative demand benchmark (ΣΔPop ÷ 2.4, constant household-size heuristic — best interpreted on recent periods).</p>
               </div>
               <div class="header-right">
                 <div class="segmented segmented-sm">
@@ -372,8 +372,5 @@
       <p id="footer-build" class="footer-meta"></p>
     </footer>
   </div>
-  <!-- Cloudflare Web Analytics -->
-  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "48c097c2caf44b86917de8e48c817e6f"}'></script>
-  <!-- End Cloudflare Web Analytics -->
 </body>
 </html>

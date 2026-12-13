@@ -15,9 +15,11 @@ import {
   fmtFixed,
   fmtInt,
   fmtSignedInt,
+  formatYearRange,
   mountPlot,
   parsePeriodYears,
   renderEmptyState,
+  resolveSecondaryYear,
   rowOpacity,
   setBadge,
 } from "./theme.js";
@@ -133,14 +135,27 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
 
   const isRatio = state.backlogMode === "ratio";
   const terrExcluded = state.includeTerritories && items.length < rows.length;
+  const shrinkingItems = isRatio ? items.filter((d) => d.ratio === null) : [];
+  const plotItems = isRatio ? items.filter((d) => d.ratio !== null) : items;
+
+  if (!plotItems.length) {
+    setBadge(badge, "lagged", `${windowPeriods[0].slice(0, 4)}–${state.period.slice(5)} (pop declined)`);
+    renderEmptyState(
+      "chart-housing-backlog",
+      `Coverage ratio undefined for ${windowPeriods[0]}–${state.period}`,
+      "Selected jurisdictions had net 4-year population decline (positive housing starts represent a net surplus; switch to Units Gap to view)."
+    );
+    return;
+  }
+
   setBadge(
     badge,
     "aligned",
     `${windowPeriods[0].slice(0, 4)}–${state.period.slice(5)} (4 yrs${terrExcluded ? " · prov. only" : ""})`
   );
 
-  const sorted = [...items].sort((a, b) =>
-    isRatio ? (b.ratio ?? -Infinity) - (a.ratio ?? -Infinity) : b.gap - a.gap
+  const sorted = [...plotItems].sort((a, b) =>
+    isRatio ? b.ratio - a.ratio : b.gap - a.gap
   );
 
   const trace = {
@@ -159,16 +174,16 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
     })),
     marker: {
       color: sorted.map((d) =>
-        (isRatio ? (d.ratio ?? 0) >= 1.0 : d.gap >= 0) ? PALETTE.positive : PALETTE.negative
+        (isRatio ? d.ratio >= 1.0 : d.gap >= 0) ? PALETTE.positive : PALETTE.negative
       ),
       opacity: sorted.map((d) => rowOpacity(d.geo, state.focusGeo)),
       line: { color: PALETTE.barEdge, width: 0.8 },
     },
     hovertemplate:
       "<b>%{customdata.label}</b> (4-Year Cumulative)<br>" +
-      "4-Yr Pop Change: %{customdata.pop} (Implied HH Demand: %{customdata.demand})<br>" +
+      "4-Yr Pop Change: %{customdata.pop} (Illustrative Demand ÷ 2.4: %{customdata.demand})<br>" +
       "4-Yr Housing Starts: %{customdata.starts}<br>" +
-      "Cumulative Gap: <b>%{customdata.gap}</b> (Coverage: <b>%{customdata.ratio}</b>)<extra></extra>",
+      "Illustrative Gap: <b>%{customdata.gap}</b> (Coverage: <b>%{customdata.ratio}</b>)<extra></extra>",
   };
 
   const shapes = isRatio
@@ -185,15 +200,31 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
       ]
     : [];
 
+  const annotations = shrinkingItems.length
+    ? [
+        {
+          xref: "paper",
+          yref: "paper",
+          x: 0,
+          y: 1.08,
+          xanchor: "left",
+          showarrow: false,
+          font: { size: 10, color: PALETTE.textMuted },
+          text: `Omits ${shrinkingItems.map((d) => d.label).join(", ")} (4-yr pop decline; see Units Gap for surplus).`,
+        },
+      ]
+    : [];
+
   const layout = baseLayout({
     height: Math.max(360, 110 + sorted.length * 28),
-    margin: { t: 22, r: 24, b: 48, l: 155 },
+    margin: { t: shrinkingItems.length ? 36 : 22, r: 24, b: 48, l: 155 },
     shapes,
+    annotations,
     xaxis: {
       title: {
         text: isRatio
-          ? "4-Year Coverage Ratio (Housing Starts ÷ Implied Household Demand; 1.0× = parity)"
-          : "4-Year Cumulative Balance (Housing Starts − Implied Household Demand, units)",
+          ? "4-Year Coverage Ratio (Housing Starts ÷ Illustrative Demand [ΔPop ÷ 2.4]; 1.0× = parity)"
+          : "4-Year Cumulative Balance (Housing Starts − Illustrative Demand [ΔPop ÷ 2.4], units)",
         font: { size: 11, color: PALETTE.textSec },
       },
       ticksuffix: isRatio ? "×" : "",
@@ -279,6 +310,7 @@ function renderSupportRatioPanel(balanceData, socialData, state) {
     });
   });
 
+  // Align selected-period marker with Tab 4 age.target_mode ("start_year")
   const [y0] = parsePeriodYears(state.period);
   const shapes = years.includes(y0)
     ? [
@@ -381,13 +413,13 @@ function renderGdpTrajectoryPanel(balanceData, economyData, state) {
     });
   });
 
-  const [y0] = parsePeriodYears(state.period);
-  const shapes = years.includes(y0)
+  const [, y1] = parsePeriodYears(state.period);
+  const shapes = years.includes(y1)
     ? [
         {
           type: "line",
-          x0: y0,
-          x1: y0,
+          x0: y1,
+          x1: y1,
           y0: 0,
           y1: 1,
           yref: "paper",
@@ -443,42 +475,50 @@ function renderNprSharePanel(balanceData, migrationData, rows, state, callbacks)
     return;
   }
 
-  // Match July 1 of period end year (e.g. 2025/2026 -> 2026-07-01), else fallback to latest
-  const [, y1] = parsePeriodYears(state.period);
-  const exactDate = `${y1}-07-01`;
-  let dateIdx = dates.indexOf(exactDate);
-  let matchedDate = exactDate;
-  if (dateIdx === -1) {
-    const latestDate = dates[dates.length - 1];
-    const earliestYear = Number(dates[0].slice(0, 4));
-    if (y1 < earliestYear) {
-      setBadge(badge, "unavailable", `Starts ${dates[0].slice(0, 7)}`);
-      renderEmptyState(
-        "chart-npr-share",
-        `NPR permit composition unavailable for ${state.period}`,
-        `Table 17-10-0121-01 publishes quarterly permit breakdowns starting ${dates[0]}.`,
-        clampJumpPeriod(Number(latestDate.slice(0, 4)) - 1, balanceData.periods),
-        callbacks.onJumpPeriod
-      );
-      return;
-    }
-    dateIdx = dates.length - 1;
-    matchedDate = latestDate;
-    setBadge(badge, "lagged", `Showing ${matchedDate}`);
-  } else {
-    setBadge(badge, "aligned", `${matchedDate} (aligned)`);
+  // Match July 1 of period end year via deterministic resolveSecondaryYear (max_lag = 2, no forward time-travel)
+  const julyYears = dates
+    .filter((d) => d.endsWith("-07-01"))
+    .map((d) => Number(d.slice(0, 4)));
+  const alignNpr = resolveSecondaryYear(state.period, julyYears, "end_year", 2);
+  if (alignNpr.status === "unavailable") {
+    setBadge(badge, "unavailable", alignNpr.badgeText);
+    const jumpStart = alignNpr.availableMax !== null ? alignNpr.availableMax - 1 : null;
+    renderEmptyState(
+      "chart-npr-share",
+      `NPR permit composition unavailable for ${state.period}`,
+      `Table 17-10-0121-01 July 1 permit breakdowns. ${formatYearRange(alignNpr)}`,
+      clampJumpPeriod(jumpStart, balanceData.periods),
+      callbacks.onJumpPeriod
+    );
+    return;
   }
+
+  const matchedDate = `${alignNpr.matchedYear}-07-01`;
+  const dateIdx = dates.indexOf(matchedDate);
+  setBadge(
+    badge,
+    alignNpr.status,
+    alignNpr.status === "aligned" ? `${matchedDate} (aligned)` : `${matchedDate} (${alignNpr.badgeText})`
+  );
 
   const items = rows
     .map((r) => {
       const s = permits.by_geo[r.geo];
       if (!s) return null;
       const tot = s.total?.[dateIdx];
-      if (!tot || tot <= 0) return null;
-      const work = s.work_only?.[dateIdx] || 0;
-      const study = (s.study_only?.[dateIdx] || 0) + (s.work_and_study?.[dateIdx] || 0);
-      const asylum = s.asylum?.[dateIdx] || 0;
-      const other = s.other?.[dateIdx] || 0;
+      const work = s.work_only?.[dateIdx];
+      const studyOnly = s.study_only?.[dateIdx];
+      const workAndStudy = s.work_and_study?.[dateIdx];
+      const asylum = s.asylum?.[dateIdx];
+      const other = s.other?.[dateIdx];
+      if (
+        !tot ||
+        tot <= 0 ||
+        [work, studyOnly, workAndStudy, asylum, other].some((v) => v === null || v === undefined)
+      ) {
+        return null;
+      }
+      const study = studyOnly + workAndStudy;
       return {
         geo: r.geo,
         label: r.label,
