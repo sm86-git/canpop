@@ -126,6 +126,14 @@ uv sync --extra dev
 uv run pytest -v -W error               # Warning-free test run across all 55 periods, loaders & JS
 ```
 
+To compare two complete builds, pass the directories containing their manifests and payloads.
+
+```bash
+uv run python -m canpop.site.revisions --previous previous/data --current site/data --out reports
+```
+
+The Markdown report summarizes revisions. The JSON report lists all changed balance values and separates source ZIP hash changes from changes in the published observations. Missing historical coverage fails the comparison. For a first release, use `--first-release` in place of `--previous`.
+
 **Fork & self-host on GitHub Pages:**
 1. Fork this repository with default branch `main`.
 2. In **Settings → Pages → Build and deployment → Source**, choose **GitHub Actions**.
@@ -139,3 +147,20 @@ The flagship diverging stacked bar layout is visually inspired by the 50-state *
 
 - **Code:** Released under the [MIT License](LICENSE).
 - **Data:** Sourced from **Statistics Canada** under the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/reference/licence). Build timestamps and exact source ZIP SHA-256 checksums for the live site are published in `data/manifest.json`.
+
+### Inspect a release or rehearse recovery
+
+The Pages workflow compares each fresh build against the artifact from the latest successful deployment. It checks the accounting, historical coverage, and Chromium rendering before uploading the candidate site. Each successful build includes a revision report in the Actions summary. The **canpop-release** artifact retains the exact Pages tar archive, its SHA-256 digest, and the reports for up to 90 days, subject to repository retention settings. Preserve a separate copy if you need a longer recovery window. The original short-lived **github-pages** artifact supports the first comparison after upgrading the workflow.
+
+For a repository's first deployment, manually dispatch the workflow on `main` and enable **Start a baseline if this repository has never deployed Pages**. An expired or missing artifact for a known deployment fails closed. Recover the original bundle before resuming releases.
+
+To restore and verify the most recent successful bundle locally without refreshing Statistics Canada data, use an authenticated GitHub CLI. Set `recovery_dir` to an empty scratch directory.
+
+```bash
+recovery_dir="$(mktemp -d)"
+bash scripts/download-pages-baseline.sh sm86-git/canpop "$recovery_dir"
+uv run python -m playwright install chromium
+CANPOP_BROWSER_SITE="$recovery_dir/site" uv run pytest -q -m browser tests/browser -k release
+```
+
+For an older recovery point, download the named **canpop-release** artifact from the intended successful deployment run. Verify `site.tar.sha256` in the download directory with `shasum -a 256 -c site.tar.sha256`, then extract `site.tar` and use its site directory in the same browser command. Keep the source commit and workflow run ID with the recovered bundle. The rehearsal prepares a verified site directory for Pages; it does not change the live deployment.

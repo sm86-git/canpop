@@ -1,0 +1,101 @@
+import json
+from copy import deepcopy
+
+import pytest
+
+from canpop.site.revisions import compare_balance, main
+
+
+def observation(births):
+    return {
+        "pop0": 1000, "pop1": 1040, "tot": 40, "births": births, "deaths": 60,
+        "nat": 40, "imm": 0, "emig": 0, "npr": 0, "intl": 0, "resid": 0, "tot_pct": 4,
+    }
+
+
+def payload():
+    return {
+        "schema_version": 1, "periods": ["2023/2024"], "by_period": {"2023/2024": {
+            "canada": observation(200),
+            "rows": [
+                dict(observation(100), geo=geo, inter=0, in_m=0, out_m=0, churn=None,
+                     inter_pct=0, intl_pct=0, nat_pct=4, resid_pct=0, gross_pct=0)
+                for geo in ("Ontario", "Quebec")
+            ],
+        }},
+    }
+
+
+def test_compare_rearranged_rows_and_historical_revisions():
+    previous = payload()
+    current = deepcopy(previous)
+    period = current["by_period"]["2023/2024"]
+    period["rows"].reverse()
+    assert compare_balance(previous, current)["changes"] == []
+    period["rows"][1]["births"] = 101
+    period["canada"]["births"] = 201
+    assert compare_balance(previous, current)["changes"] == [
+        {"period": "2023/2024", "geo": "Canada", "field": "births", "old": 200, "new": 201},
+        {"period": "2023/2024", "geo": "Ontario", "field": "births", "old": 100, "new": 101},
+    ]
+
+
+def test_report_new_period_separately():
+    previous = payload()
+    current = deepcopy(previous)
+    current["by_period"]["2024/2025"] = deepcopy(current["by_period"]["2023/2024"])
+    current["periods"].append("2024/2025")
+    assert compare_balance(previous, current) == {"added_periods": ["2024/2025"], "changes": []}
+
+
+@pytest.mark.parametrize(("fault", "match"), [
+    ("period", "2023/2024"), ("geo", "Ontario"), ("metric", "births"), ("schema", "schema"),
+])
+def test_invalid_comparison_fails(fault, match):
+    previous = payload()
+    current = deepcopy(previous)
+    if fault == "period":
+        current["periods"] = ["2024/2025"]
+        current["by_period"]["2024/2025"] = current["by_period"].pop("2023/2024")
+    elif fault == "geo":
+        current["by_period"]["2023/2024"]["rows"].pop(0)
+    elif fault == "metric":
+        del current["by_period"]["2023/2024"]["canada"]["births"]
+    else:
+        current["schema_version"] = 2
+    with pytest.raises(ValueError, match=match):
+        compare_balance(previous, current)
+
+
+def write_bundle(path, digest, timestamp):
+    path.mkdir()
+    (path / "balance.json").write_text(json.dumps(payload()), encoding="utf-8")
+    (path / "manifest.json").write_text(json.dumps({
+        "schema_version": 1, "latest_period": "2023/2024", "built_at_utc": timestamp,
+        "source_zips": {"17100008": {"sha256": digest, "mtime_utc": timestamp}},
+    }), encoding="utf-8")
+
+
+def test_cli_separates_source_hashes_from_values(tmp_path):
+    previous, current, out = [tmp_path / name for name in ("previous", "current", "reports")]
+    write_bundle(previous, "a" * 64, "then")
+    write_bundle(current, "b" * 64, "now")
+    assert main(["--previous", str(previous), "--current", str(current), "--out", str(out)]) == 0
+    data = json.loads((out / "revisions.json").read_text())
+    assert data["changes"] == []
+    assert data["sources"] == [{"table": "17100008", "old": "a" * 64, "new": "b" * 64}]
+    assert "17100008" in (out / "revisions.md").read_text()
+
+
+def test_cli_requires_baseline_or_explicit_bootstrap(tmp_path, capsys):
+    current = tmp_path / "current"
+    write_bundle(current, "a" * 64, "now")
+    out = tmp_path / "reports"
+    args = ["--current", str(current), "--out", str(out)]
+    assert main(args) == 1
+    assert main(args + ["--previous", str(tmp_path / "missing")]) == 1
+    assert "baseline" in capsys.readouterr().err
+    assert not out.exists()
+    assert main(args + ["--first-release"]) == 0
+    report = json.loads((out / "revisions.json").read_text())
+    assert report["baseline"] is None

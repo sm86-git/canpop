@@ -126,6 +126,32 @@ def _available_periods_from_frames(
     return valid
 
 
+def _validate_national_totals(period: str, rows: list[dict], canada: dict | None) -> None:
+    if canada is None:
+        raise ValueError(f"{period} is missing Canada totals.")
+
+    start, _ = parse_period(period)
+    territories = TERRITORIES if start >= 1991 else ("Yukon", TERRITORY_COMBINED)
+    expected_geos = set(PROVINCES + territories)
+    actual_geos = {row["geo"] for row in rows}
+    if actual_geos != expected_geos or len(rows) != len(expected_geos):
+        raise ValueError(
+            f"{period} has unexpected regional coverage: "
+            f"missing {sorted(expected_geos - actual_geos)}, "
+            f"extra {sorted(actual_geos - expected_geos)}."
+        )
+
+    for field in ("pop0", "pop1", "tot", "births", "deaths", "nat",
+                  "imm", "emig", "npr", "intl", "resid", "inter"):
+        regional_total = sum(row[field] for row in rows)
+        national_total = 0 if field == "inter" else canada[field]
+        if regional_total != national_total:
+            raise ValueError(
+                f"{period} {field} fails national reconciliation: "
+                f"regional sum {regional_total}, expected {national_total}."
+            )
+
+
 def export_balance_payload(
     data_dir: Path | str = Path("data"),
     refresh: bool = False,
@@ -196,6 +222,7 @@ def export_balance_payload(
             if ca
             else None
         )
+        _validate_national_totals(period, rows, canada_entry)
         by_period[period] = {"rows": rows, "canada": canada_entry}
 
     return {
