@@ -119,6 +119,10 @@ uv run pytest -v -W error               # Strict warning-free test run across al
 2. Go to **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
 3. [deploy-pages.yml](.github/workflows/deploy-pages.yml) downloads fresh Statistics Canada ZIPs, runs the full `pytest -v -W error` verification suite, builds `./site/`, and publishes automatically on push, manual dispatch, or the 1st of every month.
 
+## Inspiration
+
+The flagship diverging stacked bar layout is visually inspired by the 50-state **"The Demographic Balance — Where America is growing, shrinking & why"** chart (U.S. Census Bureau Vintage 2025, *MapifyStats / States Demographics*) and the editorial data-journalism aesthetic of the **Financial Times** and **The Economist**—adapted for Canada using official Statistics Canada tables and extended into a 4-tab interactive dashboard.
+
 ## License & Data Attribution
 
 - **Code:** Released under the [MIT License](LICENSE).
