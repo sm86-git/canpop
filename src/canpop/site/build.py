@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 import urllib.error
 
 import pandas as pd
@@ -223,6 +224,49 @@ def _write_strict_json(path: Path, payload: dict[str, object]) -> tuple[int, int
     return len(raw), gz_size
 
 
+def _download_names(period: str) -> dict[str, str]:
+    parse_period(period)
+    stem = "canadian_demographic_balance_" + period.replace("/", "_")
+    return {
+        "provinces_png": f"downloads/{stem}.png",
+        "preview_png": "downloads/preview.png",
+        "territories_churn_png": f"downloads/{stem}_territories_churn.png",
+    }
+
+
+def _publish_site(stage: Path, out: Path, manifest: dict) -> None:
+    """Publish only finished builds, preserving files outside the generated set."""
+    manifest_name = "data/manifest.json"
+    for folder in ("downloads", "data", "js", "css"):
+        if (out / folder).is_symlink():
+            raise ValueError(f"Refusing to publish through symlink: {out / folder}")
+
+    owned = set()
+    old_path = out / manifest_name
+    if old_path.is_file():
+        previous = json.loads(old_path.read_text(encoding="utf-8"))
+        for key, name in _download_names(previous["latest_period"]).items():
+            if previous.get("downloads", {}).get(key) == name:
+                owned.add(name)
+
+    new = set(manifest["downloads"].values())
+    for name in new - owned:
+        if (out / name).exists():
+            raise FileExistsError(f"Refusing to overwrite untracked download: {out / name}")
+
+    for src in stage.rglob("*"):
+        if src.is_file() and src != stage / manifest_name:
+            dest = out / src.relative_to(stage)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            src.replace(dest)
+    (stage / manifest_name).replace(old_path)
+    for name in owned - new:
+        (out / name).unlink(missing_ok=True)
+    for key in ("migration", "economy", "social"):
+        if key not in manifest["files"]:
+            (out / "data" / f"{key}.json").unlink(missing_ok=True)
+
+
 def build_site(
     data_dir: Path | str = Path("data"),
     out_dir: Path | str = Path("site"),
@@ -239,9 +283,23 @@ def build_site(
     if unknown:
         raise ValueError(f"Unsupported phase number(s): {sorted(unknown)}")
 
-    data_path = Path(data_dir)
-    out_path = Path(out_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
+    output = Path(out_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output, prefix=".canpop-") as tmp:
+        stage = Path(tmp)
+        manifest = _build_bundle(Path(data_dir), stage, active_phases, refresh, skip_pngs, cf_analytics_token)
+        _publish_site(stage, output, manifest)
+        return manifest
+
+
+def _build_bundle(
+    data_path: Path,
+    out_path: Path,
+    active_phases: set[int],
+    refresh: bool,
+    skip_pngs: bool,
+    cf_analytics_token: str | None,
+) -> dict[str, object]:
 
     # Copy static frontend assets (index.html, css/, js/)
     if not STATIC_SRC_DIR.exists():
@@ -281,7 +339,9 @@ def build_site(
     latest_period = str(balance_payload["latest_period"])
 
     phase_exporters = (
-        (2, "migration", lambda: export_migration_payload(data_dir=data_path, refresh=refresh)),
+        (2, "migration", lambda: export_migration_payload(
+            data_dir=data_path, refresh=refresh, churn_df=core_frames[2]
+        )),
         (
             3,
             "economy",
@@ -302,18 +362,10 @@ def build_site(
                 "bytes": raw_sz,
                 "gzip_bytes": gz_sz,
             }
-        else:
-            target_json.unlink(missing_ok=True)
 
-    # Pre-render flagship 250 DPI print PNGs for the latest period (clean stale PNGs first)
-    downloads_meta: dict[str, str] = {}
-    dl_dir = out_path / "downloads"
-    if dl_dir.exists():
-        for stale_png in dl_dir.glob("*.png"):
-            stale_png.unlink(missing_ok=True)
+    downloads_meta = {} if skip_pngs else _download_names(latest_period)
     if not skip_pngs:
-        slug = latest_period.replace("/", "_")
-        dl_dir.mkdir(parents=True, exist_ok=True)
+        (out_path / "downloads").mkdir()
         comp_df, pop_df, churn_df = core_frames
 
         ds_prov = _build_demographic_balance_from_frames(
@@ -324,11 +376,9 @@ def build_site(
             include_territories=False,
             include_gross_churn=False,
         )
-        prov_png = f"canadian_demographic_balance_{slug}.png"
-        render_demographic_chart(ds_prov, dl_dir / prov_png, dpi=250)
-        shutil.copy2(dl_dir / prov_png, dl_dir / "preview.png")
-        downloads_meta["provinces_png"] = f"downloads/{prov_png}"
-        downloads_meta["preview_png"] = "downloads/preview.png"
+        prov_png = out_path / downloads_meta["provinces_png"]
+        render_demographic_chart(ds_prov, prov_png, dpi=250)
+        shutil.copy2(prov_png, out_path / downloads_meta["preview_png"])
 
         ds_terr = _build_demographic_balance_from_frames(
             period=latest_period,
@@ -338,9 +388,7 @@ def build_site(
             include_territories=True,
             include_gross_churn=True,
         )
-        terr_png = f"canadian_demographic_balance_{slug}_territories_churn.png"
-        render_demographic_chart(ds_terr, dl_dir / terr_png, dpi=250)
-        downloads_meta["territories_churn_png"] = f"downloads/{terr_png}"
+        render_demographic_chart(ds_terr, out_path / downloads_meta["territories_churn_png"], dpi=250)
 
     total_gz = sum(int(v["gzip_bytes"]) for v in files_meta.values())
     source_zips = _collect_source_provenance(data_path, active_phases)

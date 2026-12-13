@@ -56,8 +56,9 @@ All 13 tables download directly from Statistics Canada's public CSV ZIP endpoint
     + Natural Change               (Births - Deaths)
     + StatCan Residual             (0 in postcensal years)
   ```
-- **Cross-Table Migration & Schema Checks:** Table `17-10-0021-01` (`In − Out == Net`) and Table `17-10-0022-01` (`Σ Inflows − Σ Outflows`) are asserted against `17-10-0008-01` across all 55 periods. Secondary loaders reject duplicate keys, missing required categories, unexpected scalar/unit labels, and missing provincial coverage in the latest period.
-- **Temporal Pairing Rules:** Housing starts (`34-10-0135-01`) sum exact July–June quarters (Q3+Q4+Q1+Q2). Real GDP per capita YoY (`36-10-0222-01` ÷ July 1 `17-10-0009-01`) pairs demographic period `Y/(Y+1)` with calendar year `Y+1` (`end_year`) so the YoY denominator matches `Pop_Jul(Y+1) / Pop_Jul(Y)`. Other annual secondary series (CPI, income, age, TFR, CSI, CCHS) pair on `start_year` (`Y`). Lags of 1–2 years show an amber lag badge; gaps `> 2 years` show an empty-state card with a jump button.
+- **Cross-Table Migration & Schema Checks:** Table `17-10-0021-01` (`In − Out == Net`) and Table `17-10-0022-01` reconcile to `17-10-0008-01` across all 55 periods. Before compressing the matrix, the build requires every directed pair, including explicit zeros, and checks arrivals and departures separately against `17-10-0021-01`. Secondary loaders reject duplicate keys, missing required categories, unexpected scalar/unit labels, and missing provincial coverage in the latest period.
+- **Temporal Pairing Rules:** Housing starts (`34-10-0135-01`) sum exact July–June quarters (Q3+Q4+Q1+Q2). Real GDP per capita YoY (`36-10-0222-01` ÷ July 1 `17-10-0009-01`) pairs demographic period `Y/(Y+1)` with calendar year `Y+1` (`end_year`) so the YoY denominator matches `Pop_Jul(Y+1) / Pop_Jul(Y)`. If GDP lags, both scatter axes use the demographic period ending in the matched GDP year. The badge identifies the lag. Other annual secondary series (CPI, income, age, TFR, CSI, CCHS) pair on `start_year` (`Y`). Lags of 1–2 years show an amber lag badge; gaps `> 2 years` show an empty-state card with a jump button.
+- **Rolling windows and age ratios:** Housing balances require four consecutive July–June periods. Working-age residents per senior is the count aged 15–64 divided by the count aged 65+, rounded once. It measures age composition, not employment.
 - **Historical Territory Continuity:** Periods before 1991/1992 use Statistics Canada's combined `Northwest Territories including Nunavut` series.
 
 ## Caveats & Limitations
@@ -99,6 +100,8 @@ uv run canpop-build-site --phases 1 --serve            # Fast Phase 1 build (3 c
 ```
 
 ---
+
+The builder stages the bundle before publishing. Print links show the latest available period even when viewing historical data. `--skip-pngs` removes only generated PNGs identified by the previous manifest. Use a dedicated output directory for site assets.
 
 ## Project Layout
 

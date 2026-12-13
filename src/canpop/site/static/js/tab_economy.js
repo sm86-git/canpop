@@ -45,7 +45,7 @@ export function renderTabEconomy(balanceData, economyData, state, callbacks) {
 
   renderHousingPanel(economyData.housing_starts, rows, balanceData.periods, state, callbacks);
   renderAffordPanel(economyData, rows, balanceData.periods, state, callbacks);
-  renderGdpPanel(economyData.gdp, rows, balanceData.periods, state, callbacks);
+  renderGdpPanel(economyData.gdp, balanceData, state, callbacks);
 }
 
 function renderHousingPanel(housingData, rows, availablePeriods, state, callbacks) {
@@ -295,7 +295,8 @@ function renderAffordPanel(economyData, rows, availablePeriods, state, callbacks
   });
 }
 
-function renderGdpPanel(gdpData, rows, availablePeriods, state, callbacks) {
+function renderGdpPanel(gdpData, balanceData, state, callbacks) {
+  const availablePeriods = balanceData.periods;
   const el = document.getElementById("chart-gdp");
   const badge = document.getElementById("badge-gdp");
   if (!el || !window.Plotly) return;
@@ -320,12 +321,16 @@ function renderGdpPanel(gdpData, rows, availablePeriods, state, callbacks) {
     return;
   }
 
+  // Match both axes to the population used in the GDP per capita denominator.
+  const period = `${align.matchedYear - 1}/${align.matchedYear}`;
+  const rows = balanceData.by_period[period]?.rows || [];
   const yrMap = gdpData.by_year[String(align.matchedYear)] || {};
   const pts = rows
+    .filter((r) => state.includeTerritories || balanceData.provinces.includes(r.geo))
     .map((r) => {
       const g = yrMap[r.geo];
       if (!g || g.pc_yoy === null || g.pc_yoy === undefined) return null;
-      return { ...r, gdpPc: g.pc, gdpPcYoy: g.pc_yoy, gdpYoy: g.gdp_yoy };
+      return { ...r, label: balanceData.labels[r.geo] || r.geo, gdpPc: g.pc, gdpPcYoy: g.pc_yoy, gdpYoy: g.gdp_yoy };
     })
     .filter(Boolean);
 
@@ -334,14 +339,14 @@ function renderGdpPanel(gdpData, rows, availablePeriods, state, callbacks) {
     renderEmptyState(
       "chart-gdp",
       `YoY Real GDP per capita unavailable for ${align.matchedYear}`,
-      "No consecutive prior year exists for YoY % computation in this selection.",
+      "A matching population period and consecutive GDP observations are required.",
       clampJumpPeriod(jumpStart, availablePeriods),
       callbacks.onJumpPeriod
     );
     return;
   }
 
-  setBadge(badge, align.status, align.badgeText);
+  setBadge(badge, align.status, `${period} · GDP ${align.badgeText}`);
 
   const trace = {
     type: "scatter",
@@ -370,14 +375,14 @@ function renderGdpPanel(gdpData, rows, availablePeriods, state, callbacks) {
       `Real GDP/Capita (${align.matchedYear}, 2017$): <b>%{customdata.pc}</b><br>` +
       "Real GDP/Capita YoY: <b>%{customdata.pcYoy}</b><br>" +
       "Headline Real GDP YoY: %{customdata.gdpYoy}<br>" +
-      `Population Growth (${state.period}): %{customdata.popPct}<extra></extra>`,
+      `Population Growth (${period}): %{customdata.popPct}<extra></extra>`,
   };
 
   const layout = baseLayout({
     height: 360,
     margin: { t: 22, r: 28, b: 50, l: 60 },
     xaxis: {
-      title: { text: `Annual Population Growth % (${state.period})`, font: { size: 11, color: PALETTE.textSec } },
+      title: { text: `Annual Population Growth % (${period})`, font: { size: 11, color: PALETTE.textSec } },
       ticksuffix: "%",
       zeroline: true,
       zerolinecolor: PALETTE.zeroLine,

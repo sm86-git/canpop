@@ -77,6 +77,8 @@ def load_age_structure(
     piv["share_0_14"] = piv["0 to 14 years"] / piv["All ages"] * 100.0
     piv["share_15_64"] = piv["15 to 64 years"] / piv["All ages"] * 100.0
     piv["share_65_plus"] = piv["65 years and older"] / piv["All ages"] * 100.0
+    seniors = piv["65 years and older"]
+    piv["support_ratio"] = piv["15 to 64 years"] / seniors.where(seniors > 0)
     share_sum = piv["share_0_14"] + piv["share_15_64"] + piv["share_65_plus"]
     if ((share_sum - 100.0).abs() > 0.1).any():
         bad_idx = (share_sum - 100.0).abs().idxmax()
@@ -87,7 +89,7 @@ def load_age_structure(
         )
     piv = piv.rename(columns={"GEO": "geo", "Median age": "median_age"})
     out = piv[
-        ["year", "geo", "share_0_14", "share_15_64", "share_65_plus", "median_age"]
+        ["year", "geo", "share_0_14", "share_15_64", "share_65_plus", "median_age", "support_ratio"]
     ].sort_values(["year", "geo"]).reset_index(drop=True)
     if require_all_provinces:
         assert_latest_provinces_present(out, "year", "geo", "Table 17-10-0005-01")
@@ -274,6 +276,7 @@ def export_social_payload(
                 "s0_14": round_or_none(r["share_0_14"], 2),
                 "s15_64": round_or_none(r["share_15_64"], 2),
                 "s65": round_or_none(r["share_65_plus"], 2),
+                "support_ratio": round_or_none(r["support_ratio"], 2),
                 "med": round_or_none(r["median_age"], 1),
             }
             for _, r in grp.iterrows()

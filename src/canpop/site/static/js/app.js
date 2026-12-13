@@ -97,7 +97,7 @@ function renderMastheadAndDownloads() {
       a.className = "dl-link";
       a.href = `./${dl.provinces_png}`;
       a.download = "";
-      a.textContent = "↓ 250 DPI Print PNG (Provinces)";
+      a.textContent = `↓ ${datasets.manifest.latest_period} · 250 DPI PNG (Provinces)`;
       dlRoot.appendChild(a);
     }
     if (dl.territories_churn_png) {
@@ -105,7 +105,7 @@ function renderMastheadAndDownloads() {
       a.className = "dl-link";
       a.href = `./${dl.territories_churn_png}`;
       a.download = "";
-      a.textContent = "↓ 250 DPI Print PNG (+Territories & Churn)";
+      a.textContent = `↓ ${datasets.manifest.latest_period} · 250 DPI PNG (+Territories & Churn)`;
       dlRoot.appendChild(a);
     }
   }

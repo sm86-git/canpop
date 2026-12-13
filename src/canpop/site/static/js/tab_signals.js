@@ -51,6 +51,7 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
   const titleEl = document.getElementById("housing-backlog-title");
   if (!el || !window.Plotly) return;
 
+  if (titleEl) titleEl.textContent = "Rolling 4-Year Cumulative Housing Balance";
   if (!economyData?.housing_starts) {
     setBadge(badge, "unavailable", "Not built");
     renderEmptyState(
@@ -62,32 +63,21 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
   }
 
   const periods = balanceData.periods;
-  const idx = periods.indexOf(state.period);
-  if (idx < 3) {
-    const earliestValid = periods.length >= 4 ? periods[3] : null;
+  const housingByPeriod = economyData.housing_starts.by_period;
+  const windowFor = (period) => {
+    const [start] = parsePeriodYears(period);
+    return Array.from({ length: 4 }, (_, i) => `${start - 3 + i}/${start - 2 + i}`);
+  };
+  const hasData = (p) => periods.includes(p) && balanceData.by_period[p] && housingByPeriod[p];
+  const windowPeriods = windowFor(state.period);
+  if (!windowPeriods.every(hasData)) {
+    const jump = periods.find((p) => windowFor(p).every(hasData));
     setBadge(badge, "unavailable", "Needs 4 consecutive periods");
     renderEmptyState(
       "chart-housing-backlog",
-      `Insufficient prior history for 4-year window ending ${state.period}`,
-      "Rolling 4-year cumulative housing backlog requires at least 4 consecutive demographic periods.",
-      earliestValid,
-      callbacks.onJumpPeriod
-    );
-    return;
-  }
-
-  const windowPeriods = periods.slice(idx - 3, idx + 1);
-  const housingByPeriod = economyData.housing_starts.by_period;
-  const allHaveHousing = windowPeriods.every((p) => Boolean(housingByPeriod[p]));
-  if (!allHaveHousing) {
-    const hPeriods = economyData.housing_starts.periods || [];
-    const latestStart = hPeriods.length ? Number(hPeriods[hPeriods.length - 1].split("/")[0]) : null;
-    setBadge(badge, "unavailable", "Incomplete 4-year housing data");
-    renderEmptyState(
-      "chart-housing-backlog",
-      `Housing starts incomplete for ${windowPeriods[0]}–${state.period}`,
-      economyData.housing_starts.note,
-      clampJumpPeriod(latestStart, periods),
+      `Incomplete data for the 4-year window ending ${state.period}`,
+      "Each year requires population change and four quarters of housing starts.",
+      jump,
       callbacks.onJumpPeriod
     );
     return;
@@ -105,7 +95,7 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
     for (const p of windowPeriods) {
       const pRow = balanceData.by_period[p]?.rows?.find((x) => x.geo === r.geo);
       const hVal = housingByPeriod[p]?.[r.geo];
-      if (!pRow || hVal === undefined) {
+      if (!pRow || !Number.isFinite(hVal)) {
         complete = false;
         break;
       }
@@ -276,11 +266,7 @@ function renderSupportRatioPanel(balanceData, socialData, state) {
   const colors = [PALETTE.interprov, PALETTE.intl, PALETTE.natural, PALETTE.negative];
 
   const seriesOf = (geo) =>
-    years.map((y) => {
-      const a = socialData.age.by_year[String(y)]?.[geo];
-      if (!a || !a.s65 || a.s65 <= 0 || a.s15_64 === null || a.s15_64 === undefined) return null;
-      return Number((a.s15_64 / a.s65).toFixed(2));
-    });
+    years.map((y) => socialData.age.by_year[String(y)]?.[geo]?.support_ratio ?? null);
 
   const traces = [
     {
@@ -290,7 +276,7 @@ function renderSupportRatioPanel(balanceData, socialData, state) {
       x: years,
       y: seriesOf("Canada"),
       line: { color: PALETTE.text, width: 2.6, dash: "dot" },
-      hovertemplate: "<b>Canada</b> (%{x}): <b>%{y:.2f}</b> workers / senior<extra></extra>",
+      hovertemplate: "<b>Canada</b> (%{x}): <b>%{y:.2f}</b> working-age residents per senior<extra></extra>",
     },
   ];
 
@@ -306,7 +292,7 @@ function renderSupportRatioPanel(balanceData, socialData, state) {
         color: colors[idx % colors.length],
         width: state.focusGeo === geo ? 3.2 : 2.1,
       },
-      hovertemplate: `<b>${display}</b> (%{x}): <b>%{y:.2f}</b> workers / senior<extra></extra>`,
+      hovertemplate: `<b>${display}</b> (%{x}): <b>%{y:.2f}</b> working-age residents per senior<extra></extra>`,
     });
   });
 
@@ -337,7 +323,7 @@ function renderSupportRatioPanel(balanceData, socialData, state) {
       showgrid: false,
     },
     yaxis: {
-      title: { text: "Working-Age (15–64) per Senior (65+)", font: { size: 11, color: PALETTE.textSec } },
+      title: { text: "Working-Age Residents (15–64) per Senior (65+)", font: { size: 11, color: PALETTE.textSec } },
       gridcolor: PALETTE.grid,
       tickfont: { family: FONT_MONO, size: 10.5 },
     },

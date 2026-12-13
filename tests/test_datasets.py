@@ -422,3 +422,29 @@ def test_phase2_to_4_loader_validation_and_year_gap_guards(tmp_path: Path) -> No
     ):
         with pytest.raises(ValueError, match="returned no"):
             fn(data_dir=tmp_path)
+
+
+def test_housing_rejects_four_distinct_months_outside_quarter_starts(tmp_path: Path) -> None:
+    header = "REF_DATE,GEO,Housing estimates,Type of unit,Seasonal adjustment,SCALAR_FACTOR,VALUE\n"
+    rows = "".join(
+        f"{date},Ontario,Housing starts,Total units,Unadjusted,units,100\n"
+        for date in ("2025-07", "2025-10", "2026-01", "2026-05")
+    )
+    with zipfile.ZipFile(tmp_path / "34100135-eng.zip", "w") as zf:
+        zf.writestr("34100135.csv", header + rows)
+    with pytest.raises(ValueError, match="quarter"):
+        load_housing_starts_by_period(tmp_path, require_all_provinces=False)
+
+
+def test_support_ratio_uses_counts_before_rounding() -> None:
+    with zipfile.ZipFile(DATA_DIR / "17100005-eng.zip") as archive:
+        with archive.open("17100005.csv") as stream:
+            raw = pd.read_csv(stream, low_memory=False)
+    groups = ["15 to 64 years", "65 years and older"]
+    counts = raw.loc[
+        (raw["Gender"] == "Total - gender") & raw["Age group"].isin(groups)
+    ].pivot(index=["REF_DATE", "GEO"], columns="Age group", values="VALUE").dropna()
+    years = export_social_payload(DATA_DIR)["age"]["by_year"]
+    for (year, geo), row in counts.iterrows():
+        expected = round(float(row[groups[0]] / row[groups[1]]), 2)
+        assert years[str(year)][geo].get("support_ratio") == expected, (year, geo)

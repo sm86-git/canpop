@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import permutations
 from pathlib import Path
 
 import pandas as pd
@@ -159,12 +160,48 @@ def load_npr_by_permit(
     return result
 
 
+def _validate_corridors(od: pd.DataFrame, churn: pd.DataFrame) -> None:
+    """Check directed cells (including zeros) and both margins before compression."""
+    reference = churn.loc[
+        churn["GEO"].isin(ALL_JURISDICTIONS)
+        & churn["Interprovincial migrants"].isin(["In-migrants", "Out-migrants"])
+    ].pivot(index=["REF_DATE", "GEO"], columns="Interprovincial migrants", values="VALUE")
+    reference = reference.dropna(how="all")
+    table = "Table 17-10-0022-01"
+    missing_periods = set(reference.index.get_level_values(0)) ^ set(od["period"])
+    if missing_periods:
+        raise ValueError(f"{table} period mismatch with 17-10-0021-01: {sorted(missing_periods)}")
+    for period, group in od.groupby("period"):
+        expected = reference.loc[period]
+        pairs = set(zip(group["origin"], group["destination"]))
+        differences = set(permutations(expected.index, 2)) ^ pairs
+        if differences:
+            raise ValueError(f"{table} missing or unexpected corridor in {period}: {min(differences)}")
+        for axis, field in (("destination", "In-migrants"), ("origin", "Out-migrants")):
+            totals = group.groupby(axis)["migrants"].sum()
+            for geo, value in expected[field].items():
+                if pd.isna(value) or totals[geo] != value:
+                    raise ValueError(
+                        f"{table} {field} mismatch for {geo} in {period}: "
+                        f"{totals[geo]} vs {value} in 17-10-0021-01"
+                    )
+
+
 def export_migration_payload(
     data_dir: Path | str = Path("data"),
     refresh: bool = False,
+    *,
+    churn_df: pd.DataFrame | None = None,
 ) -> dict[str, object]:
     """Build compact static JSON payload for Tab 2 (Corridors & NPR permit types)."""
     od_df = load_origin_destination_all(data_dir=data_dir, refresh=refresh)
+    if churn_df is None:
+        churn_df = _read_statcan_csv(
+            ensure_dataset("17100021", Path(data_dir), refresh=refresh),
+            "17100021",
+            ("REF_DATE", "GEO", "Interprovincial migrants", "VALUE"),
+        )
+    _validate_corridors(od_df, churn_df)
     npr_df = load_npr_by_permit(data_dir=data_dir, refresh=refresh)
 
     # Compact per-period bilateral flows: {period: [[orig_idx, dest_idx, count], ...]}

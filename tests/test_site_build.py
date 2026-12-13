@@ -242,3 +242,66 @@ def test_build_site_cleans_stale_files_and_validates_phases(tmp_path: Path) -> N
     for bad_spec in ("4-1", "1,4-2", "1-100000000", "abc", ""):
         with pytest.raises(ValueError):
             _parse_phases(bad_spec)
+
+
+def test_only_previous_generated_downloads_are_cleaned(tmp_path: Path) -> None:
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    mine = downloads / "mine.png"
+    mine.write_bytes(b"keep me")
+    unrelated = downloads / "canadian_demographic_balance_1971_1972.png"
+    unrelated.write_bytes(b"also mine")
+    build_site(DATA_DIR, tmp_path, phases={1})
+    build_site(DATA_DIR, tmp_path, phases={1}, skip_pngs=True)
+    assert sorted(downloads.iterdir()) == [unrelated, mine]
+    assert mine.read_bytes() == b"keep me"
+    assert unrelated.read_bytes() == b"also mine"
+
+
+def test_failed_render_keeps_last_bundle(tmp_path: Path) -> None:
+    build_site(DATA_DIR, tmp_path, phases={1, 2}, cf_analytics_token="a" * 32)
+    def snapshot():
+        return {p.relative_to(tmp_path): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    previous = snapshot()
+    with patch("canpop.site.build.render_demographic_chart", side_effect=OSError("render failed")):
+        with pytest.raises(OSError, match="render failed"):
+            build_site(DATA_DIR, tmp_path, phases={1})
+    assert snapshot() == previous
+
+
+@pytest.mark.parametrize("fault", ["missing", "missing_zero", "offsetting", "missing_period"])
+def test_build_rejects_bad_corridors(tmp_path: Path, fault: str) -> None:
+    import zipfile
+
+    for table in ("17100008", "17100009", "17100021", "17100121"):
+        shutil.copy(DATA_DIR / f"{table}-eng.zip", tmp_path)
+    name = "17100022-eng.zip"
+    frame = real_read_statcan_csv(DATA_DIR / name, "17100022", ("VALUE",))
+    period = frame["REF_DATE"] == "2025/2026"
+    origin = frame["GEO"].str.split(",").str[0]
+    dest = frame["Geography, province of destination"].str.split(",").str[0]
+    forward = period & (origin == "Ontario") & (dest == "Alberta")
+    reverse = period & (origin == "Alberta") & (dest == "Ontario")
+    assert forward.sum() == reverse.sum() == 1
+    if fault == "missing":
+        frame = frame.loc[~forward]
+    elif fault == "missing_zero":
+        frame = frame.drop(frame.index[(frame["VALUE"] == 0) & (origin != dest)][0])
+    elif fault == "missing_period":
+        frame = frame.loc[~period]
+    else:
+        frame.loc[forward | reverse, "VALUE"] += 1000
+    with zipfile.ZipFile(tmp_path / name, "w") as archive:
+        archive.writestr("17100022.csv", frame.to_csv(index=False))
+    with pytest.raises(ValueError, match="17-10-0022"):
+        build_site(tmp_path, tmp_path / "site", phases={1, 2}, skip_pngs=True)
+
+
+def test_build_refuses_to_overwrite_unowned_preview(tmp_path: Path) -> None:
+    preview = tmp_path / "downloads" / "preview.png"
+    preview.parent.mkdir()
+    preview.write_bytes(b"user preview")
+    with pytest.raises(FileExistsError, match="preview.png"):
+        build_site(DATA_DIR, tmp_path, phases={1})
+    assert preview.read_bytes() == b"user preview"

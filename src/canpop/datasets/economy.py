@@ -63,13 +63,16 @@ def load_housing_starts_by_period(
         raise ValueError(f"Unexpected SCALAR_FACTOR in 34100135: {bad}")
     sub["units"] = (sub["VALUE"] * scale).round().astype("int64")
 
-    assert_no_duplicates(sub, ["REF_DATE", "GEO"], "Table 34-10-0135-01")
-
     # Map quarterly YYYY-MM to demographic period Y0/Y1 (Jul 1 Y0 -> Jun 30 Y1)
     # Q3 (Y0-07), Q4 (Y0-10) -> Y0/(Y0+1); Q1 (Y1-01), Q2 (Y1-04) -> (Y1-1)/Y1
-    parts = sub["REF_DATE"].astype(str).str.split("-", expand=True)
+    dates = sub["REF_DATE"].astype(str)
+    invalid = ~dates.str.fullmatch(r"[0-9]{4}-(?:01|04|07|10)(?:-01)?")
+    if invalid.any():
+        raise ValueError(f"Invalid quarter start in Table 34-10-0135-01: {dates[invalid].iloc[0]}")
+    parts = dates.str.split("-", expand=True)
     sub["year"] = parts[0].astype(int)
     sub["month"] = parts[1].astype(int)
+    assert_no_duplicates(sub, ["year", "month", "GEO"], "Table 34-10-0135-01")
     sub["period_start"] = sub["year"].where(sub["month"] >= 7, sub["year"] - 1)
     sub["period"] = (
         sub["period_start"].astype(str) + "/" + (sub["period_start"] + 1).astype(str)

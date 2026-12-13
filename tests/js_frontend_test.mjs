@@ -1,5 +1,5 @@
 /**
- * Zero-dependency Node test suite for the 4-tab Plotly.js frontend.
+ * Zero-dependency Node test suite for the 5-tab Plotly.js frontend.
  * Invoked by pytest: `node tests/js_frontend_test.mjs <built_site_dir>`
  */
 
@@ -350,6 +350,53 @@ for (const period of balance.periods) {
     renders += 8;
   }
 }
+
+// Force lag even after newer GDP is published. The x-axis must describe the
+// population actually used to compute each point's GDP per capita growth.
+const through2025 = { ...economy, gdp: { ...economy.gdp, years: [2025] } };
+for (const period of ["2024/2025", "2025/2026"]) {
+  renderTabEconomy(balance, through2025, { ...baseState, period }, noopCallbacks);
+  const { traces: [points], layout } = plotCalls.get("chart-gdp");
+  assert.equal(points.x.length, 10);
+  for (const [i, { geo }] of points.customdata.entries()) {
+    const { gdp_yoy, pc_yoy } = economy.gdp.by_year["2025"][geo];
+    const implied = 100 * ((100 + gdp_yoy) / (100 + pc_yoy) - 1);
+    assert.ok(Math.abs(points.x[i] - implied) < 0.05, `${period} population mismatch for ${geo}`);
+  }
+  assert.ok(layout.xaxis.title.text.includes("2024/2025"));
+  assert.ok(points.hovertemplate.includes("2024/2025"));
+}
+
+// A missing year must never turn a four-year window into a five-year span.
+const gap = { ...balance, periods: balance.periods.filter(p => p !== "2023/2024"),
+  by_period: { ...balance.by_period } };
+delete gap.by_period["2023/2024"];
+const end2026 = { ...baseState, period: "2025/2026" };
+renderTabSignals(balance, migration, economy, social, end2026, noopCallbacks);
+assert.ok(elements.get("housing-backlog-title").textContent.includes("2022–2026"));
+renderTabSignals(gap, migration, economy, social, end2026, noopCallbacks);
+assert.equal(plotCalls.has("chart-housing-backlog"), false);
+assert.equal(elements.get("chart-housing-backlog").querySelectorAll(".empty-state").length, 1);
+assert.ok(!elements.get("housing-backlog-title").textContent.includes("2022–2026"));
+
+const support = plotCalls.get("chart-support-ratio").traces[0];
+assert.equal(support.y[support.x.indexOf(1971)], 7.81);
+assert.ok(support.hovertemplate.includes("working-age residents"));
+
+// Start the controller with a historical URL. Download labels should identify
+// the flagship files' actual year even while the charts show a different year.
+elements.set("download-links", new FakeElement("div"));
+const manifest = readJson("manifest.json");
+let init;
+window.location = { hash: "#period=1985/1986" };
+window.history = { replaceState() {} };
+window.addEventListener = (name, fn) => { if (name === "DOMContentLoaded") init = fn; };
+globalThis.fetch = async (url) => ({ ok: true, json: () => readJson(path.basename(url)) });
+await importMod("app.js");
+await init();
+const links = elements.get("download-links").children;
+assert.equal(links.length, 2);
+for (const link of links) assert.ok(link.textContent.includes(manifest.latest_period));
 
 console.log(
   `JS frontend test suite PASSED (${renders} panel renders across ${balance.periods.length} periods).`
