@@ -139,9 +139,38 @@ function renderCorridors(migrationData, rows, state, callbacks) {
         "Net to %{customdata.dest}: <b>%{customdata.net}</b><extra></extra>",
     };
 
+    const focusIdx = state.focusGeo ? ordered.indexOf(state.focusGeo) : -1;
+    const shapes = focusIdx >= 0
+      ? [
+          {
+            type: "rect",
+            xref: "paper",
+            yref: "y",
+            x0: 0,
+            x1: 1,
+            y0: focusIdx - 0.5,
+            y1: focusIdx + 0.5,
+            line: { color: PALETTE.text, width: 2 },
+            fillcolor: "rgba(0,0,0,0)",
+          },
+          {
+            type: "rect",
+            xref: "x",
+            yref: "paper",
+            x0: focusIdx - 0.5,
+            x1: focusIdx + 0.5,
+            y0: 0,
+            y1: 1,
+            line: { color: PALETTE.text, width: 2 },
+            fillcolor: "rgba(0,0,0,0)",
+          },
+        ]
+      : [];
+
     const layout = baseLayout({
       height: 450,
       margin: { t: 18, r: 20, b: 105, l: 145 },
+      shapes,
       xaxis: { tickangle: -38, tickfont: { size: 10.5 }, title: { text: "Destination", font: { size: 11 } } },
       yaxis: { autorange: "reversed", tickfont: { size: 10.5 }, title: { text: "Origin", font: { size: 11 } } },
     });

@@ -71,7 +71,12 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
   const hasData = (p) => periods.includes(p) && balanceData.by_period[p] && housingByPeriod[p];
   const windowPeriods = windowFor(state.period);
   if (!windowPeriods.every(hasData)) {
-    const jump = periods.find((p) => windowFor(p).every(hasData));
+    const validPeriods = periods.filter((p) => windowFor(p).every(hasData));
+    const jump = validPeriods.length
+      ? state.period < validPeriods[0]
+        ? validPeriods[0]
+        : validPeriods[validPeriods.length - 1]
+      : null;
     setBadge(badge, "unavailable", "Needs 4 consecutive periods");
     renderEmptyState(
       "chart-housing-backlog",
@@ -91,21 +96,26 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
   for (const r of rows) {
     let sumPop = 0;
     let sumStarts = 0;
+    let startPop = 0;
     let complete = true;
-    for (const p of windowPeriods) {
+    for (let i = 0; i < windowPeriods.length; i += 1) {
+      const p = windowPeriods[i];
       const pRow = balanceData.by_period[p]?.rows?.find((x) => x.geo === r.geo);
       const hVal = housingByPeriod[p]?.[r.geo];
       if (!pRow || !Number.isFinite(hVal)) {
         complete = false;
         break;
       }
+      if (i === 0) startPop = pRow.pop0 || 0;
       sumPop += pRow.tot;
       sumStarts += hVal;
     }
     if (!complete) continue;
     const hhDemand = sumPop / 2.4;
     const gap = sumStarts - hhDemand;
-    const ratio = hhDemand > 0 ? sumStarts / hhDemand : null;
+    const growthRate = startPop > 0 ? sumPop / startPop : 0;
+    // Coverage ratio is undefined/unstable when 4-year population declined or stayed near flat (<0.5%)
+    const ratio = hhDemand > 0 && growthRate >= 0.005 ? sumStarts / hhDemand : null;
     items.push({
       geo: r.geo,
       label: r.label,
@@ -125,15 +135,15 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
 
   const isRatio = state.backlogMode === "ratio";
   const terrExcluded = state.includeTerritories && items.length < rows.length;
-  const shrinkingItems = isRatio ? items.filter((d) => d.ratio === null) : [];
+  const omittedItems = isRatio ? items.filter((d) => d.ratio === null) : [];
   const plotItems = isRatio ? items.filter((d) => d.ratio !== null) : items;
 
   if (!plotItems.length) {
-    setBadge(badge, "lagged", `${windowPeriods[0].slice(0, 4)}–${state.period.slice(5)} (pop declined)`);
+    setBadge(badge, "lagged", `${windowPeriods[0].slice(0, 4)}–${state.period.slice(5)} (flat/declining pop)`);
     renderEmptyState(
       "chart-housing-backlog",
-      `Coverage ratio undefined for ${windowPeriods[0]}–${state.period}`,
-      "Selected jurisdictions had net 4-year population decline (positive housing starts represent a net surplus; switch to Units Gap to view)."
+      `Coverage ratio omitted for ${windowPeriods[0]}–${state.period}`,
+      "Selected jurisdictions had <0.5% or negative 4-year population growth (switch to Units Gap to inspect surpluses)."
     );
     return;
   }
@@ -190,7 +200,7 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
       ]
     : [];
 
-  const annotations = shrinkingItems.length
+  const annotations = omittedItems.length
     ? [
         {
           xref: "paper",
@@ -200,14 +210,14 @@ function renderHousingBacklogPanel(balanceData, economyData, rows, state, callba
           xanchor: "left",
           showarrow: false,
           font: { size: 10, color: PALETTE.textMuted },
-          text: `Omits ${shrinkingItems.map((d) => d.label).join(", ")} (4-yr pop decline; see Units Gap for surplus).`,
+          text: `Omits ${omittedItems.map((d) => d.label).join(", ")} (<0.5% 4-yr pop growth; see Units Gap for surplus).`,
         },
       ]
     : [];
 
   const layout = baseLayout({
     height: Math.max(360, 110 + sorted.length * 28),
-    margin: { t: shrinkingItems.length ? 36 : 22, r: 24, b: 48, l: 155 },
+    margin: { t: omittedItems.length ? 36 : 22, r: 24, b: 48, l: 155 },
     shapes,
     annotations,
     xaxis: {
@@ -481,10 +491,13 @@ function renderNprSharePanel(balanceData, migrationData, rows, state, callbacks)
 
   const matchedDate = `${alignNpr.matchedYear}-07-01`;
   const dateIdx = dates.indexOf(matchedDate);
+  const lagUnit = alignNpr.lagYears === 1 ? "yr" : "yrs";
   setBadge(
     badge,
     alignNpr.status,
-    alignNpr.status === "aligned" ? `${matchedDate} (aligned)` : `${matchedDate} (${alignNpr.badgeText})`
+    alignNpr.status === "aligned"
+      ? `${matchedDate} (aligned)`
+      : `${matchedDate} · ${alignNpr.lagYears} ${lagUnit} lag vs. ${state.period}`
   );
 
   const items = rows

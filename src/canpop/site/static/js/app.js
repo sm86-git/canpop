@@ -315,7 +315,8 @@ function renderAll() {
 
   if (state.tab === "balance") {
     const [start, end] = parsePeriodYears(state.period);
-    document.getElementById("balance-period").textContent = `July 1, ${start} to July 1, ${end}.`;
+    const balancePeriod = document.getElementById("balance-period");
+    if (balancePeriod) balancePeriod.textContent = `July 1, ${start} to July 1, ${end}.`;
     renderTabBalance(datasets.balance, state, callbacks);
   } else if (state.tab === "migration") {
     renderTabMigration(datasets.balance, datasets.migration, state, callbacks);

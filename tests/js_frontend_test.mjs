@@ -274,7 +274,7 @@ renderTabSignals(balance, migration, economy, social, { ...baseState, period: "1
 assert.equal(elements.get("chart-housing-backlog").querySelectorAll(".empty-state").length, 1);
 assert.equal(elements.get("chart-npr-share").querySelectorAll(".empty-state").length, 1);
 
-// 1997/1998 Coverage ×: shrinking-pop NL must be omitted with annotation (never plotted as red null bar)
+// 1997/1998 & 2000/2001 Coverage ×: shrinking & near-flat (<0.5% 4-yr growth) provinces must be omitted (no 71x/460x axis blowout)
 renderTabSignals(
   balance,
   migration,
@@ -285,17 +285,46 @@ renderTabSignals(
 );
 const backlog97 = plotCalls.get("chart-housing-backlog");
 assert.ok(
-  !backlog97.traces[0].y.includes("Newfoundland & Lab."),
-  "Shrinking-population NL must not be plotted as a null bar in Coverage × mode"
+  !backlog97.traces[0].y.includes("Newfoundland & Lab.") && !backlog97.traces[0].y.includes("New Brunswick"),
+  "Shrinking NL and near-flat NB must be omitted in Coverage × mode"
 );
 assert.ok(
-  backlog97.traces[0].x.every((v) => v !== null && Number.isFinite(v)),
-  "Coverage × bars must contain only finite positive ratios"
+  backlog97.traces[0].x.every((v) => v !== null && Number.isFinite(v) && v < 10),
+  "Coverage × bars must contain only finite bounded positive ratios"
 );
 assert.ok(
   (backlog97.layout.annotations || []).some((a) => a.text.includes("Newfoundland")),
-  "Expected omission note for shrinking-population province in Coverage × mode"
+  "Expected omission note for shrinking/near-flat provinces in Coverage × mode"
 );
+
+renderTabSignals(
+  balance,
+  migration,
+  economy,
+  social,
+  { ...baseState, period: "2000/2001", backlogMode: "ratio" },
+  noopCallbacks
+);
+const backlog00 = plotCalls.get("chart-housing-backlog");
+assert.ok(
+  !backlog00.traces[0].y.includes("Nova Scotia"),
+  "Near-zero-growth Nova Scotia (460x) must be omitted in 2000/2001 Coverage × mode"
+);
+
+// Newer period than housing starts must jump to latest valid 4-yr window, not 1974/1975
+const cappedHousing = {
+  ...economy,
+  housing_starts: {
+    ...economy.housing_starts,
+    periods: economy.housing_starts.periods.filter((p) => p <= "2024/2025"),
+    by_period: Object.fromEntries(
+      Object.entries(economy.housing_starts.by_period).filter(([p]) => p <= "2024/2025")
+    ),
+  },
+};
+renderTabSignals(balance, migration, cappedHousing, social, { ...baseState, period: "2025/2026" }, noopCallbacks);
+const jumpBtnText = elements.get("chart-housing-backlog").querySelectorAll(".pill")[0]?.textContent || "";
+assert.equal(jumpBtnText, "Jump to 2024/2025", "Newer-period housing gap must jump to latest valid window");
 
 // Pin 2025/2026 spot checks so future StatCan releases don't break historical assertions
 renderTabSignals(balance, migration, economy, social, { ...baseState, period: "2025/2026" }, noopCallbacks);
@@ -318,10 +347,23 @@ const trimmedMigration = {
   },
 };
 renderTabSignals(balance, trimmedMigration, economy, social, { ...baseState, period: "2021/2022" }, noopCallbacks);
+const nprLagBadge = elements.get("badge-npr-share").textContent;
 assert.equal(
-  elements.get("badge-npr-share").textContent.startsWith("2021-07-01"),
+  nprLagBadge.startsWith("2021-07-01"),
   true,
   "Missing 2022-07-01 must lag backward to 2021-07-01, never jump forward to 2026-07-01"
+);
+assert.ok(
+  !nprLagBadge.includes("((") && !nprLagBadge.includes("))"),
+  `Lagged NPR Share badge must not contain nested parentheses: ${nprLagBadge}`
+);
+
+// Corridor heatmap highlights focused jurisdiction with row+column border shapes
+renderTabMigration(balance, migration, { ...baseState, corridorView: "heatmap", focusGeo: "Alberta" }, noopCallbacks);
+assert.equal(
+  (plotCalls.get("chart-corridors").layout.shapes || []).length,
+  2,
+  "Focused jurisdiction should draw row and column highlight shapes on corridor heatmap"
 );
 const staleMigration = {
   ...migration,

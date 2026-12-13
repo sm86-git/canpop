@@ -23,8 +23,9 @@ import {
 
 export function renderTabEconomy(balanceData, economyData, state, callbacks) {
   const periodNote = document.getElementById("gdp-period");
-  periodNote.textContent = "";
-  document.getElementById("gdp-sources").hidden = !economyData;
+  if (periodNote) periodNote.textContent = "";
+  const gdpSources = document.getElementById("gdp-sources");
+  if (gdpSources) gdpSources.hidden = !economyData;
   if (!economyData) {
     for (const id of ["badge-housing", "badge-afford", "badge-gdp"]) {
       setBadge(document.getElementById(id), "unavailable", "Not built");
@@ -280,7 +281,7 @@ function renderAffordPanel(economyData, rows, availablePeriods, state, callbacks
       tickfont: { family: FONT_MONO, size: 10.5 },
     },
     yaxis: {
-      title: { text: "Net Interprovincial Migration %", font: { size: 11, color: PALETTE.textSec } },
+      title: { text: `Net Interprovincial Migration % (${state.period})`, font: { size: 11, color: PALETTE.textSec } },
       ticksuffix: "%",
       zeroline: true,
       zerolinecolor: PALETTE.zeroLine,
@@ -350,8 +351,10 @@ function renderGdpPanel(gdpData, balanceData, state, callbacks, periodNote) {
   }
 
   const selected = period === state.period ? "" : `GDP lags the selected period (${state.period}). `;
-  periodNote.textContent = selected + `GDP per capita compares ${align.matchedYear} vs. ${align.matchedYear - 1}. ` +
-    `Population growth covers ${period} (July to July).`;
+  if (periodNote) {
+    periodNote.textContent = selected + `GDP per capita compares ${align.matchedYear} vs. ${align.matchedYear - 1}. ` +
+      `Population growth covers ${period} (July to July).`;
+  }
   setBadge(badge, align.status, `${period} · GDP ${align.badgeText}`);
 
   const trace = {
