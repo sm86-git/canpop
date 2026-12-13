@@ -47,8 +47,15 @@ All 13 tables download directly from Statistics Canada's public CSV ZIP endpoint
 
 ## Methodology & Verification Invariants
 
-- **Exact Demographic Reconciliation:** For every province, territory, and Canada total across all 55 annual periods (`1971/1972`–`2025/2026`), the pipeline asserts zero unexplained discrepancy:
-  $$\text{Pop}_{\text{Jul } Y+1} - \text{Pop}_{\text{Jul } Y} = \text{Interprovincial} + \underbrace{(\text{Immigrants} - \text{Net Emigration} + \text{Net NPRs})}_{\text{Net International}} + \underbrace{(\text{Births} - \text{Deaths})}_{\text{Natural Change}} + \text{StatCan Residual}$$
+- **Exact Demographic Reconciliation:** For every province, territory, and Canada total across all 55 annual periods (`1971/1972`–`2025/2026`), the pipeline asserts zero unexplained discrepancy between Table `17-10-0009-01` (total population) and Table `17-10-0008-01` (components):
+
+  ```text
+  Population Change (Jul Y -> Jul Y+1)
+    = Net Interprovincial Migration
+    + Net International Migration  (Immigrants - Net Emigration + Net NPRs)
+    + Natural Change               (Births - Deaths)
+    + StatCan Residual             (0 in postcensal years like 2025/2026)
+  ```
 - **Cross-Table Migration Equality:** Table `17-10-0021-01` (`In − Out == Net`) and Table `17-10-0022-01` (`Σ Inflows − Σ Outflows`) are verified to match Table `17-10-0008-01` `Net interprovincial migration` to the single person.
 - **Historical Territory Continuity:** Periods prior to `1991/1992` automatically use Statistics Canada's combined `Northwest Territories including Nunavut` series and update chart footers accordingly.
 - **No Silent Temporal Mismatches:** Secondary calendar-year tables are matched deterministically against the selected demographic period; 1–2 year publication lags display an explicit amber lag badge (e.g. `2024 (1 yr lag vs. 2025/2026)`), and gaps `> 2 years` render an empty-state card with a jump button rather than pairing stale data.
