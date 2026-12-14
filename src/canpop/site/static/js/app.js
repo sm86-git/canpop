@@ -287,6 +287,10 @@ function syncControlsFromState() {
   const focusSel = document.getElementById("focus-select");
   const clearBtn = document.getElementById("btn-clear-focus");
   const periodObj = datasets.balance.by_period[state.period];
+  const allJurisdictionsBtn = document.getElementById("btn-with-terr");
+  if (allJurisdictionsBtn && periodObj?.rows?.length) {
+    allJurisdictionsBtn.textContent = `All (${periodObj.rows.length})`;
+  }
   const provinceSet = new Set(datasets.balance.provinces);
   const visibleGeos = (periodObj?.rows || [])
     .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
