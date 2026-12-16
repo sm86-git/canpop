@@ -6,7 +6,7 @@
   <title>The Canadian Demographic Balance — Interactive Dashboard</title>
   <meta
     name="description"
-    content="Interactive 5-tab Canadian Demographic Balance dashboard reconciled from 13 official Statistics Canada tables: population components, interprovincial corridors, NPR permits, housing, GDP per capita, crime severity, healthcare access, and structural signals."
+    content="Interactive 5-tab Canadian Demographic Balance dashboard reconciled from 17 official Statistics Canada tables: population components, interprovincial corridors, NPR permits, housing, GDP per capita, crime severity, healthcare access, and structural signals."
   />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="The Canadian Demographic Balance — Interactive Dashboard" />
@@ -46,7 +46,7 @@
         <div class="masthead-actions">
           <button type="button" id="btn-copy-view" class="dl-link dl-primary" disabled>Copy view link</button>
           <details class="export-menu">
-            <summary class="dl-link">Export PNG ▾</summary>
+            <summary class="dl-link">Annual PNG ▾</summary>
             <div class="export-popover" id="download-links"></div>
           </details>
         </div>
@@ -58,7 +58,12 @@
     <section class="control-bar" aria-label="Global dashboard controls">
       <div class="control-group control-period">
         <div class="period-header">
-          <label for="period-select">Period (Jul 1 – Jul 1)</label>
+          <div class="segmented segmented-sm" id="frequency" role="group" aria-label="Reporting window" hidden>
+            <button type="button" class="seg-btn" data-mode="rolling">Rolling 12 months</button>
+            <button type="button" class="seg-btn" data-mode="quarter">Quarterly</button>
+            <button type="button" class="seg-btn" data-mode="annual">Annual</button>
+          </div>
+          <label for="period-select" id="annual-label">Annual · July to July</label>
           <div class="preset-pills" id="preset-pills">
             <button type="button" id="pill-latest" class="pill" data-period="2025/2026">Latest</button>
             <button type="button" class="pill" data-period="2023/2024">2023/2024 Peak</button>
@@ -150,6 +155,7 @@
                     <th data-sort="tot" class="num" tabindex="0" aria-sort="none">Net Chg</th>
                     <th data-sort="tot_pct" class="num" tabindex="0" aria-sort="none">Total %</th>
                     <th data-sort="churn" class="num" tabindex="0" aria-sort="none">Churn</th>
+                    <th id="starts-heading" class="num" hidden>Housing starts</th>
                   </tr>
                 </thead>
                 <tbody id="balance-tbody"></tbody>
@@ -157,9 +163,17 @@
             </div>
             <div class="source-note" id="balance-sources">
               <strong>Statistics Canada</strong>
+              <span id="quarter-sources" hidden>
+                <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710005901">Births &amp; deaths</a> ·
+                <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710004001">International</a> ·
+                <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710002001">Interprovincial</a> ·
+                <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710000901">Population</a>
+                <br>Latest estimates are preliminary. Gross moves sum quarterly counts and may differ from annual counts. Housing starts are unadjusted (34-10-0135-01).
+              </span>
+              <span id="annual-sources">
               <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710000801">Growth components (17-10-0008-01)</a> ·
               <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710000901">Population (17-10-0009-01)</a> ·
-              <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710002101">Interprovincial migration (17-10-0021-01)</a>
+              <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710002101">Interprovincial migration (17-10-0021-01)</a></span>
               <div>Dashboard built <time class="build-time"></time>. Historical figures can change when Statistics Canada revises its estimates.</div>
             </div>
           </article>
@@ -172,7 +186,7 @@
                 <h2>International Split: Permanent vs. Non-Permanent Residents</h2>
                 <p class="card-sub">Separates structural permanent migration (Immigrants − Net Emigration) from Net NPRs.</p>
               </div>
-              <span class="badge badge-aligned">Table 17-10-0008-01</span>
+              <span class="badge badge-aligned" id="intl-source">Table 17-10-0008-01</span>
             </div>
             <div id="chart-npr-split" class="chart-box chart-med"></div>
           </article>
@@ -181,7 +195,7 @@
             <div class="card-header">
               <div>
                 <h2>Multi-Year Population Growth Trajectory</h2>
-                <p class="card-sub">Total annual growth % over time with dashed marker on the selected period.</p>
+                <p class="card-sub" id="trend-note">Growth over time.</p>
               </div>
               <div class="segmented segmented-sm">
                 <button type="button" id="btn-trend-recent" class="seg-btn active">2015–2026</button>
@@ -216,7 +230,7 @@
                 <h2>Gross Mobility vs. Net Interprovincial Migration</h2>
                 <p class="card-sub">Gross turnover (In + Out) as % of pop vs. Net % — bubble size = gross moves.</p>
               </div>
-              <span class="badge badge-aligned">Table 17-10-0021-01</span>
+              <span class="badge badge-aligned" id="churn-source">Table 17-10-0021-01</span>
             </div>
             <div id="chart-churn-quadrant" class="chart-box chart-tall"></div>
           </article>
@@ -393,7 +407,7 @@
     <footer class="site-footer">
       <p id="footer-sources">
         Sources: Statistics Canada Tables 17-10-0008-01, 17-10-0009-01, 17-10-0021-01, 17-10-0022-01,
-        17-10-0121-01, 34-10-0135-01, 18-10-0005-01, 36-10-0222-01, 11-10-0190-01, 17-10-0005-01,
+        17-10-0020-01, 17-10-0040-01, 17-10-0045-01, 17-10-0059-01, 17-10-0121-01, 34-10-0135-01, 18-10-0005-01, 36-10-0222-01, 11-10-0190-01, 17-10-0005-01,
         13-10-0418-01, 35-10-0026-01 &amp; 13-10-0905-01.
       </p>
       <p id="footer-build" class="footer-meta"></p>

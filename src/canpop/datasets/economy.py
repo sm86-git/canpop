@@ -23,12 +23,7 @@ from canpop.datasets.common import (
 JULY_DATE_RE = re.compile(r"^\d{4}-07(?:-01)?$")
 
 
-def load_housing_starts_by_period(
-    data_dir: Path | str = Path("data"),
-    refresh: bool = False,
-    require_all_provinces: bool = True,
-) -> pd.DataFrame:
-    """Sum quarterly unadjusted housing starts (34100135) onto exact July–June periods (Q3+Q4+Q1+Q2)."""
+def _housing_quarters(data_dir, refresh):
     zip_path = ensure_dataset("34100135", Path(data_dir), refresh=refresh)
     df = _read_statcan_csv(
         zip_path,
@@ -74,6 +69,16 @@ def load_housing_starts_by_period(
     sub["year"] = parts[0].astype(int)
     sub["month"] = parts[1].astype(int)
     assert_no_duplicates(sub, ["year", "month", "GEO"], "Table 34-10-0135-01")
+    return sub
+
+
+def load_housing_starts_by_period(
+    data_dir: Path | str = Path("data"),
+    refresh: bool = False,
+    require_all_provinces: bool = True,
+) -> pd.DataFrame:
+    """Sum quarterly unadjusted housing starts (34100135) onto exact July–June periods (Q3+Q4+Q1+Q2)."""
+    sub = _housing_quarters(data_dir, refresh)
     sub["period_start"] = sub["year"].where(sub["month"] >= 7, sub["year"] - 1)
     sub["period"] = (
         sub["period_start"].astype(str) + "/" + (sub["period_start"] + 1).astype(str)

@@ -149,7 +149,7 @@ function renderBalanceChart(rows, state, callbacks) {
     xaxis: {
       title: {
         text: isPct
-          ? `Contribution as % of July 1, ${y0} population`
+          ? `Contribution as % of ${state.startLabel || `July 1, ${y0}`} population`
           : `Population change (persons, ${state.period})`,
         font: { size: 11.5, color: PALETTE.textSec },
       },
@@ -224,6 +224,7 @@ function renderBalanceTable(rows, state, callbacks) {
     tr.appendChild(makeCell(fmtSignedInt(r.tot), numNeg));
     tr.appendChild(makeCell(fmtSignedPct(r.tot_pct, 2, r.tot), numNeg, true));
     tr.appendChild(makeCell(fmtChurn(r.churn), "num"));
+    if (state.startLabel) tr.appendChild(makeCell(r.starts == null ? "—" : fmtInt(r.starts), "num"));
     tr.addEventListener("click", () => callbacks.onToggleFocus(r.geo));
     tr.addEventListener("keydown", (evt) => {
       if (evt.key === "Enter" || evt.key === " ") {
@@ -298,7 +299,7 @@ function renderNprSplitChart(rows, state, callbacks) {
     legend: { orientation: "h", x: 0, y: 1.13, font: { size: 11 } },
     xaxis: {
       title: {
-        text: isPct ? "% of July 1 starting population" : "Persons",
+        text: isPct ? "% of starting population" : "Persons",
         font: { size: 11, color: PALETTE.textSec },
       },
       ticksuffix: isPct ? "%" : "",
@@ -325,10 +326,15 @@ function renderTrendChart(balanceData, currentRows, state) {
   const el = document.getElementById("chart-trend");
   if (!el || !window.Plotly) return;
 
-  const periods =
-    state.trendWindow === "recent"
-      ? balanceData.periods.filter((p) => parsePeriodYears(p)[0] >= 2015)
-      : balanceData.periods;
+  let periods = balanceData.periods;
+  if (state.trendWindow === "recent") {
+    if (state.startLabel) {
+      const end = Math.max(12, periods.indexOf(state.period) + 1);
+      periods = periods.slice(end - 12, end);
+    } else {
+      periods = periods.filter((p) => parsePeriodYears(p)[0] >= 2015);
+    }
+  }
   const labels = balanceData.labels;
 
   // Show Canada + focused jurisdiction (or top 2 + Ontario + British Columbia by default)
@@ -399,7 +405,7 @@ function renderTrendChart(balanceData, currentRows, state) {
       showgrid: false,
     },
     yaxis: {
-      title: { text: "Annual Growth %", font: { size: 11, color: PALETTE.textSec } },
+      title: { text: state.mode === "quarter" ? "Quarterly growth %" : "12-month growth %", font: { size: 11, color: PALETTE.textSec } },
       ticksuffix: "%",
       zeroline: true,
       zerolinecolor: PALETTE.zeroLine,

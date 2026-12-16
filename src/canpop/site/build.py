@@ -32,15 +32,16 @@ from canpop.data import (
     ensure_dataset,
     parse_period,
 )
-from canpop.datasets.economy import export_economy_payload
+from canpop.datasets.economy import _housing_quarters, export_economy_payload
 from canpop.datasets.migration import export_migration_payload
+from canpop.datasets.quarterly import TABLES, export_quarterly
 from canpop.datasets.social import export_social_payload
 
 STATIC_SRC_DIR = Path(__file__).resolve().parent / "static"
 JULY_DATE_RE = re.compile(r"^(\d{4})-07(?:-01)?$")
 PHASE_TABLES: dict[int, tuple[str, ...]] = {
     1: ("17100008", "17100009", "17100021"),
-    2: ("17100022", "17100121"),
+    2: ("17100022", "17100121", *TABLES),
     3: ("34100135", "18100005", "36100222", "11100190"),
     4: ("17100005", "13100418", "35100026", "13100905"),
 }
@@ -297,7 +298,7 @@ def _publish_site(stage: Path, out: Path, manifest: dict) -> None:
     (stage / manifest_name).replace(old_path)
     for name in owned - new:
         (out / name).unlink(missing_ok=True)
-    for key in ("migration", "economy", "social"):
+    for key in ("quarterly", "migration", "economy", "social"):
         if key not in manifest["files"]:
             (out / "data" / f"{key}.json").unlink(missing_ok=True)
 
@@ -396,12 +397,20 @@ def _build_bundle(
         target_json = data_out / f"{key}.json"
         if phase_num in active_phases:
             payload = exporter()
+            if key == "migration":
+                migration = payload
             raw_sz, gz_sz = _write_strict_json(target_json, payload)
             files_meta[key] = {
                 "path": f"data/{key}.json",
                 "bytes": raw_sz,
                 "gzip_bytes": gz_sz,
             }
+
+    if 2 in active_phases:
+        housing = _housing_quarters(data_path, False) if 3 in active_phases else None
+        quarters = export_quarterly(data_path, refresh, core_frames[1], balance_payload, migration, housing)
+        raw, gz = _write_strict_json(data_out / "quarterly.json", quarters)
+        files_meta["quarterly"] = {"path": "data/quarterly.json", "bytes": raw, "gzip_bytes": gz}
 
     downloads_meta = {} if skip_pngs else _download_names(latest_period)
     if not skip_pngs:

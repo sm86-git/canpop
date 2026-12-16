@@ -95,6 +95,12 @@ def _load_bundle(directory: Path, label: str) -> tuple[dict, dict]:
 
 
 SECONDARY_DATASETS: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "quarterly.json": (
+        ("quarter", "quarter.periods", "quarter.by_period"),
+        ("rolling", "rolling.periods", "rolling.by_period"),
+        ("quarter_corridors", "quarter.periods", "quarter.flows"),
+        ("rolling_corridors", "rolling.periods", "rolling.flows"),
+    ),
     "migration.json": (
         ("corridors", "periods", "flows"),
         ("npr_permits", "npr_permits.dates", "npr_permits.by_geo"),
@@ -236,6 +242,10 @@ def _markdown(report: dict) -> str:
     lines.extend([f"New periods · {added}", f'Changed values · {len(report["changes"])}',
                   f"Changed secondary periods/series · {sec_changed}",
                   f'Changed source ZIP hashes · {len(report["sources"])}', ""])
+    quarterly = report.get("secondary", {}).get("quarterly.json", {})
+    if quarterly:
+        quarters = ", ".join(quarterly["quarter"]["added"]) or "None"
+        lines.extend([f"New quarters · {quarters}", ""])
     for entry in report["sources"]:
         lines.append(f'- Table {entry["table"]}')
     for change in report["changes"][:10]:

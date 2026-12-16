@@ -220,6 +220,8 @@ summary.dl-link::-webkit-details-marker {
   min-width: 260px;
 }
 
+[hidden] { display: none !important; }
+
 .period-header {
   display: flex;
   align-items: center;

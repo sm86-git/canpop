@@ -12,9 +12,9 @@ on:
         type: boolean
         default: false
   schedule:
-    # Auto-refresh monthly (1st of month at 12:00 UTC) for new StatCan releases
+    # Check each Wednesday at 18:17 UTC for new StatCan releases
     # Note: GitHub disables scheduled workflows on public repos after 60 days without commits.
-    - cron: "0 12 1 * *"
+    - cron: "17 18 * * 3"
 
 permissions:
   contents: read
@@ -25,6 +25,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      changed: ${{ steps.weekly.outputs.changed }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -44,20 +46,35 @@ jobs:
       - name: Run fast offline unit tests before downloading data
         run: uv run pytest -v -W error tests/test_alignment.py tests/test_revisions.py tests/test_datasets.py -k "alignment or compare or report or invalid or cli or secondary or validation_and_year_gap_guards or quarter_starts"
 
+      - name: Compare weekly downloads with the deployed archives
+        id: weekly
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/download-pages-baseline.sh "$GITHUB_REPOSITORY" previous "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          uv run --frozen python scripts/check-weekly.py | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
       - name: Build static site with fresh Statistics Canada data
+        if: steps.weekly.outputs.changed != 'false'
         env:
           CANPOP_CF_ANALYTICS_TOKEN: ${{ github.repository == 'sm86-git/canpop' && github.event_name != 'pull_request' && '48c097c2caf44b86917de8e48c817e6f' || '' }}
-        run: uv run canpop-build-site --phases 1-4 --refresh --out-dir site
+        run: uv run canpop-build-site --phases 1-4 ${{ github.event_name != 'schedule' && '--refresh' || '' }} --out-dir site
 
       - name: Run full verification test suite
+        if: steps.weekly.outputs.changed != 'false'
         run: uv run pytest -v -W error
 
       - name: Check revisions against the last successful deployment
+        if: steps.weekly.outputs.changed != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           CANPOP_FIRST_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.first_release }}
         run: |
-          bash scripts/download-pages-baseline.sh "$GITHUB_REPOSITORY" previous "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          if [[ "$GITHUB_EVENT_NAME" != "schedule" ]]; then
+            bash scripts/download-pages-baseline.sh "$GITHUB_REPOSITORY" previous "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          fi
           if [[ -d previous/site/data ]]; then
             baseline=(--previous previous/site/data)
           else
@@ -67,9 +84,11 @@ jobs:
           cat reports/revisions.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Chromium
+        if: steps.weekly.outputs.changed != 'false'
         run: uv run --frozen python -m playwright install --with-deps chromium
 
       - name: Verify the Pages bundle in Chromium
+        if: steps.weekly.outputs.changed != 'false'
         env:
           CANPOP_BROWSER_ARTIFACTS: browser-failures
         run: uv run --frozen pytest -q -W error -m browser tests/browser
@@ -83,6 +102,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload revision report
+        if: steps.weekly.outputs.changed != 'false'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: canpop-revisions
@@ -91,7 +111,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Pages artifact
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.weekly.outputs.changed != 'false' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: "site"
@@ -119,7 +139,7 @@ jobs:
   deploy:
     if: >-
       always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-      && needs.build.result == 'success'
+      && needs.build.result == 'success' && needs.build.outputs.changed != 'false'
       && (needs.test-py311.result == 'success' || needs.test-py311.result == 'skipped')
     environment:
       name: github-pages

@@ -19,6 +19,10 @@ import numpy as np
 import pandas as pd
 
 STATCAN_URLS: dict[str, str] = {
+    "17100020": "https://www150.statcan.gc.ca/n1/tbl/csv/17100020-eng.zip",
+    "17100040": "https://www150.statcan.gc.ca/n1/tbl/csv/17100040-eng.zip",
+    "17100045": "https://www150.statcan.gc.ca/n1/tbl/csv/17100045-eng.zip",
+    "17100059": "https://www150.statcan.gc.ca/n1/tbl/csv/17100059-eng.zip",
     "17100008": "https://www150.statcan.gc.ca/n1/tbl/csv/17100008-eng.zip",
     "17100009": "https://www150.statcan.gc.ca/n1/tbl/csv/17100009-eng.zip",
     "17100021": "https://www150.statcan.gc.ca/n1/tbl/csv/17100021-eng.zip",

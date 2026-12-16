@@ -44,9 +44,9 @@ def test_build_site_all_phases_contract_and_payload_budget(
     assert manifest["included_phases"] == [1, 2, 3, 4]
     # Total gzipped JSON payload must stay well under 600 KB budget
     assert int(manifest["total_json_gzip_bytes"]) < 600_000
-    # Build provenance records SHA-256 hashes for all 13 StatCan ZIP archives
+    # Build provenance records SHA-256 hashes for all 17 StatCan ZIP archives
     source_zips = manifest["source_zips"]
-    assert len(source_zips) == 13
+    assert len(source_zips) == 17
     for meta in source_zips.values():
         assert len(str(meta["sha256"])) == 64
         assert int(meta["bytes"]) > 0
@@ -202,6 +202,7 @@ def test_build_site_refresh_deduplicates_table_17100009(tmp_path: Path) -> None:
         patch("canpop.site.build.ensure_dataset", side_effect=tracking_ensure),
         patch("canpop.datasets.migration.ensure_dataset", side_effect=tracking_ensure),
         patch("canpop.datasets.economy.ensure_dataset", side_effect=tracking_ensure),
+        patch("canpop.datasets.quarterly.ensure_dataset", side_effect=tracking_ensure),
         patch("canpop.datasets.social.ensure_dataset", side_effect=tracking_ensure),
     ):
         build_site(
@@ -213,7 +214,7 @@ def test_build_site_refresh_deduplicates_table_17100009(tmp_path: Path) -> None:
         )
 
     assert refresh_calls.count("17100009") == 1
-    assert len(refresh_calls) == len(set(refresh_calls)) == 13
+    assert len(refresh_calls) == len(set(refresh_calls)) == 17
 
 
 def test_build_site_cleans_stale_files_and_validates_phases(tmp_path: Path) -> None:
@@ -350,3 +351,40 @@ def test_national_coverage_across_territory_split():
     assert after - before == {"Northwest Territories", "Nunavut"}
     assert len(before) == 12
     assert len(after) == 13
+
+
+def test_quarterly_windows(built_full_site):
+    directory, manifest = built_full_site
+    data = json.loads((directory / manifest["files"]["quarterly"]["path"]).read_text())
+    single = data["quarter"]
+    rolling = data["rolling"]
+    assert single["periods"][0] == "2021Q3"
+    assert single["latest_period"] == rolling["latest_period"] >= "2026Q3"
+    assert rolling["periods"] == single["periods"][3:]
+    for i, key in enumerate(rolling["periods"]):
+        window = rolling["by_period"][key]
+        quarters = [single["by_period"][q] for q in single["periods"][i:i+4]]
+        assert window["start"] == quarters[0]["start"]
+        assert window["end"] == quarters[-1]["end"]
+        assert len(window["rows"]) == 13
+        assert window["canada"]["stock"] == quarters[-1]["canada"]["stock"]
+        for field in ("births", "deaths", "tot", "npr", "intl", "in_m", "out_m"):
+            assert window["canada"][field] == sum(q["canada"][field] for q in quarters)
+        for row in window["rows"]:
+            assert row["pop1"] - row["pop0"] == row["nat"] + row["inter"] + row["intl"]
+            starts = [next(r for r in q["rows"] if r["geo"] == row["geo"]).get("starts")
+                      for q in quarters]
+            assert row.get("starts") == (sum(starts) if None not in starts else None)
+
+
+def test_weekly_check_detects_changed_and_new_tables(built_full_site):
+    import runpy
+
+    directory, manifest = built_full_site
+    check = runpy.run_path(str(JS_TEST_SCRIPT.parents[1] / "scripts/check-weekly.py"))["changed_tables"]
+    baseline = dict(manifest["source_zips"])
+    with patch.dict(check.__globals__, ensure_dataset=lambda table, path, refresh: path / f"{table}-eng.zip"):
+        assert check(baseline, DATA_DIR) == []
+        baseline["17100009"] = {"sha256": "outdated"}
+        del baseline["17100040"]
+        assert set(check(baseline, DATA_DIR)) == {"17100009", "17100040"}

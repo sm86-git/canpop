@@ -5,7 +5,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-0F172A?style=flat)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D9488?style=flat)](LICENSE)
 
-Python pipeline and static 5-tab dashboard that breaks down Canadian provincial and territorial population growth from 13 public Statistics Canada CSV tables (1971/1972–2025/2026) and generates 250 DPI print charts.
+Python pipeline and static 5-tab dashboard that breaks down Canadian provincial and territorial population growth from 17 public Statistics Canada CSV tables (1971/1972–2025/2026) and generates 250 DPI print charts.
 
 **Live dashboard:** **[https://sm86-git.github.io/canpop/](https://sm86-git.github.io/canpop/)**
 
@@ -15,11 +15,19 @@ Python pipeline and static 5-tab dashboard that breaks down Canadian provincial 
 
 ---
 
+## Reporting windows
+
+Balance and Migration open on the latest rolling 12 months. Select Quarterly for a single calendar quarter or Annual for July-to-July history. A window ending in 2026Q3 closes on October 1, 2026. Quarterly coverage starts in 2021Q3 and rolling coverage in 2022Q2. Shared annual links keep their original period.
+
+Population comes from the two boundary stocks. International migration (17-10-0040-01), births and deaths (17-10-0059-01), interprovincial moves (17-10-0020-01) and bilateral corridors (17-10-0045-01) sum over the selected quarters. Gross quarterly moves can differ from annual counts. The build checks net flows against overlapping annual balances. Housing starts appear in the ranked table only for complete windows. The remaining tabs and PNGs use annual periods.
+
+Every Wednesday at 18:17 UTC the workflow downloads the 17 archives and compares SHA-256 hashes with the last deployment. Identical downloads skip the build and deployment. Manual runs and pushes still rebuild. Run `uv run canpop-build-site --phases 1-4 --refresh --serve` to refresh locally.
+
 ## Why This Exists
 
 Headline population growth rates hide opposing drivers underneath. In 2025/2026, British Columbia (+0.14%) grew slightly as interprovincial arrivals (+6,928) and natural increase (+2,113) offset net international outflows (−987), while New Brunswick (+1.01%) grew because international inflows outweighed natural decline (−2,574) alongside 2.8% gross interprovincial mobility (12,218 arrivals and 12,235 departures).
 
-Comparing demographic flows against housing starts, shelter inflation, real GDP per capita, crime severity, and primary healthcare access normally means manually joining 13 Statistics Canada tables with different calendars (July–July, quarterly, and annual), mixed scalar units, geography suffix conventions, and uneven publication lags. `canpop` automates the download, parsing, reconciliation checks, and static site build (~120 KB gzipped JSON payloads, with Plotly.js 2.35.2 loaded from CDN via Subresource Integrity).
+Comparing demographic flows against housing starts, shelter inflation, real GDP per capita, crime severity, and primary healthcare access normally means manually joining 17 Statistics Canada tables with different calendars (July–July, quarterly, and annual), mixed scalar units, geography suffix conventions, and uneven publication lags. `canpop` automates the download, parsing, reconciliation checks, and static site build (~183 KB gzipped JSON payloads, with Plotly.js 2.35.2 loaded from CDN via Subresource Integrity).
 
 ## 2025/2026 Preliminary Release Snapshot
 
@@ -33,7 +41,7 @@ Figures below reflect Statistics Canada's preliminary postcensal release for Jul
 
 ## Dashboard Tabs & Statistics Canada Sources
 
-All 13 tables download directly from Statistics Canada's public CSV ZIP endpoints (no API key required) and cache locally in `./data/`:
+All 17 tables download directly from Statistics Canada's public CSV ZIP endpoints (no API key required) and cache locally in `./data/`:
 
 | Tab | What It Shows | Statistics Canada Tables |
 |---|---|---|
@@ -82,7 +90,7 @@ cd canpop
 uv sync
 ```
 
-All 13 StatCan ZIP archives total ~17 MB on disk in `./data/`. Once cached, a full dashboard build takes ~5–10 seconds locally (`--refresh` re-downloads all 13 archives).
+All 17 StatCan ZIP archives total ~17 MB on disk in `./data/`. Once cached, a full dashboard build takes ~5–10 seconds locally (`--refresh` re-downloads all 17 archives).
 
 ### Generate 250+ DPI Print Charts (`canpop`)
 
@@ -96,7 +104,7 @@ uv run canpop --period 2025/2026 --dpi 300 --refresh   # Re-download cached ZIPs
 ### Build & Preview the Dashboard (`canpop-build-site`)
 
 ```bash
-uv run canpop-build-site --phases 1-4                  # Build ./site/ (~120 KB gzipped JSON + 250 DPI PNGs)
+uv run canpop-build-site --phases 1-4                  # Build ./site/ (~183 KB gzipped JSON + 250 DPI PNGs)
 uv run canpop-build-site --phases 1-4 --serve          # Build & preview at http://127.0.0.1:8000/
 uv run canpop-build-site --phases 1 --serve            # Fast Phase 1 build (3 core ZIPs only)
 ```
@@ -108,7 +116,7 @@ Builds stage into a temporary directory before replacing `--out-dir`; use a dedi
 ## Project Layout
 
 ```text
-├── .github/workflows/deploy-pages.yml  # Push, PR, manual & monthly CI test + GitHub Pages deploy
+├── .github/workflows/deploy-pages.yml  # Push, PR, manual & weekly CI test + GitHub Pages deploy
 ├── src/canpop/
 │   ├── data.py                         # Core 17100008/0009/0021 cache, parser & reconciliation
 │   ├── chart.py                        # 250+ DPI Matplotlib print chart renderer
@@ -134,7 +142,7 @@ uv run python -m canpop.site.revisions --previous prev/data --current site/data 
 **Fork & self-host on GitHub Pages:**
 1. Fork this repository with default branch `main`.
 2. In **Settings → Pages → Build and deployment → Source**, choose **GitHub Actions**.
-3. Run [deploy-pages.yml](.github/workflows/deploy-pages.yml) once manually via **Actions → Run workflow** on `main` with `first_release: true` to establish the initial baseline. Subsequent pushes to `main`, manual dispatches, and monthly scheduled runs automatically refresh StatCan ZIPs, check revisions and Chromium rendering, retain a SHA-256-verified release bundle for 90 days, and deploy to Pages. *(Note: GitHub pauses scheduled workflows after 60 days without repo activity; if the latest release artifact expires past 90 days, automated runs fail closed until you re-bootstrap via `workflow_dispatch` with `first_release: true`.)*
+3. Run [deploy-pages.yml](.github/workflows/deploy-pages.yml) once manually via **Actions → Run workflow** on `main` with `first_release: true` to establish the initial baseline. Subsequent pushes to `main`, manual dispatches, and weekly scheduled runs automatically refresh StatCan ZIPs, check revisions and Chromium rendering, retain a SHA-256-verified release bundle for 90 days, and deploy to Pages. *(Note: GitHub pauses scheduled workflows after 60 days without repo activity; if the latest release artifact expires past 90 days, automated runs fail closed until you re-bootstrap via `workflow_dispatch` with `first_release: true`.)*
 
 ## License & Data Attribution
 

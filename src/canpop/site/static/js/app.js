@@ -45,12 +45,76 @@ async function fetchJson(path) {
   return resp.json();
 }
 
-function readHashState(periods, latestPeriod) {
+const dateLabel = (month) => new Date(month + "-01T00:00:00Z").toLocaleDateString(
+  "en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }
+);
+
+function selectMode(mode, period) {
+  const supportsWindows = datasets.quarterly && ["balance", "migration"].includes(state.tab);
+  const windowData = supportsWindows && ["rolling", "quarter"].includes(mode)
+    ? datasets.quarterly[mode] : null;
+  state.mode = windowData ? mode : "annual";
+  datasets.balance = windowData ? { ...datasets.annual, ...windowData } : datasets.annual;
+  const { periods, latest_period: latest } = datasets.balance;
+  state.period = periods.includes(period) ? period : latest;
+  const select = document.getElementById("period-select");
+  if (select) {
+    select.innerHTML = "";
+    for (const key of [...periods].reverse()) {
+      const option = document.createElement("option");
+      option.value = key;
+      option.textContent = mode === "rolling" && windowData ? "Year to " + key : key;
+      select.appendChild(option);
+    }
+  }
+  const slider = document.getElementById("period-slider");
+  if (slider) slider.max = String(periods.length - 1);
+  const frequency = document.getElementById("frequency");
+  if (!frequency) return;
+  frequency.hidden = !supportsWindows;
+  for (const button of frequency.querySelectorAll("button")) {
+    const active = button.dataset.mode === state.mode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  document.getElementById("annual-label").hidden = !!supportsWindows;
+  document.getElementById("annual-sources").hidden = !!windowData;
+  document.getElementById("quarter-sources").hidden = !windowData;
+  document.getElementById("starts-heading").hidden = !windowData;
+  document.getElementById("intl-source").textContent = windowData ? "Table 17-10-0040-01" : "Table 17-10-0008-01";
+  document.getElementById("churn-source").textContent = windowData ? "Tables 17-10-0020 / 0045" : "Table 17-10-0021-01";
+  const pill = document.getElementById("pill-latest");
+  pill.dataset.period = latest;
+  pill.textContent = latest + " Latest";
+  for (const preset of document.querySelectorAll("#preset-pills .pill")) {
+    preset.hidden = !periods.includes(preset.dataset.period);
+  }
+  document.getElementById("btn-trend-recent").textContent = windowData ? "12 quarters" : "Since 2015";
+  document.getElementById("btn-trend-all").textContent = "Since " + periods[0].slice(0, 4);
+  document.getElementById("trend-note").textContent = state.mode === "quarter"
+    ? "Quarterly change, unadjusted for seasonality. Compare the same quarter across years."
+    : "12-month population growth. The dashed line marks the selected period.";
+}
+
+function selectTab(tab) {
+  state.tab = tab;
+  if (!["balance", "migration"].includes(tab) && state.mode !== "annual") {
+    state.savedWindow = [state.mode, state.period];
+    selectMode("annual", state.savedAnnual);
+  } else if (["balance", "migration"].includes(tab) && state.savedWindow) {
+    selectMode(...state.savedWindow);
+    state.savedWindow = null;
+  }
+}
+
+function readHashState() {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const tab = params.get("tab");
   const period = params.get("period");
   state.tab = VALID_TABS.has(tab) ? tab : "balance";
-  state.period = periods.includes(period) ? period : latestPeriod;
+  state.savedWindow = null;
+  state.savedAnnual = null;
+  selectMode(params.get("mode") || (period ? "annual" : "rolling"), period);
   state.includeTerritories = params.get("terr") === "1";
   state.focusGeo = params.get("focus") || "";
   for (const [key, prop, defaultValue, alternate] of VIEW_OPTIONS) {
@@ -66,6 +130,7 @@ function writeHashState() {
   const params = new URLSearchParams();
   params.set("tab", state.tab);
   params.set("period", state.period);
+  if (state.mode !== "annual") params.set("mode", state.mode);
   if (state.includeTerritories) params.set("terr", "1");
   if (state.focusGeo) params.set("focus", state.focusGeo);
   for (const [key, prop, defaultValue] of VIEW_OPTIONS) {
@@ -122,7 +187,8 @@ function renderMastheadAndDownloads() {
   if (sub) {
     sub.textContent =
       `Where Canada is growing, shrinking & why  |  ${scopeText}  |  ` +
-      `July 1, ${y0} – July 1, ${y1}  |  Ranked by total population growth`;
+      (state.startLabel ? state.startLabel + " – " + state.endLabel : `July 1, ${y0} – July 1, ${y1}`) +
+      "  |  Ranked by population growth rate";
   }
 
   const dlRoot = document.getElementById("download-links");
@@ -178,9 +244,9 @@ function renderKpiRibbon() {
 
   const cards = [
     {
-      label: `Canada Pop (${state.period.split("/")[1]})`,
+      label: `Canada Pop (${state.endLabel || state.period.split("/")[1]})`,
       value: ca ? fmtInt(ca.pop1) : "—",
-      sub: ca ? `Start Jul 1: ${fmtInt(ca.pop0)}` : "",
+      sub: ca ? `Start ${state.startLabel || "Jul 1"}: ${fmtInt(ca.pop0)}` : "",
       focus: focused ? `${focusLabel}: ${fmtInt(focused.pop1)}` : "",
       cls: "",
     },
@@ -194,7 +260,7 @@ function renderKpiRibbon() {
     {
       label: "Net International",
       value: ca ? fmtSignedInt(ca.intl) : "—",
-      sub: ca ? `Imm ${fmtInt(ca.imm)} · Net NPR ${fmtSignedInt(ca.npr)}` : "",
+      sub: ca ? `${ca.stock != null ? "NPR stock " + fmtInt(ca.stock) : "Imm " + fmtInt(ca.imm)} · Net NPR ${fmtSignedInt(ca.npr)}` : "",
       focus: focused ? `${focusLabel}: ${fmtSignedInt(focused.intl)} (NPR ${fmtSignedInt(focused.npr)})` : "",
       cls: ca && ca.intl < 0 ? "neg" : "",
     },
@@ -333,6 +399,10 @@ const callbacks = {
 };
 
 function renderAll() {
+  const current = datasets.balance.by_period[state.period];
+  state.startLabel = current.start ? dateLabel(current.start) : "";
+  state.endLabel = current.end ? dateLabel(current.end) : "";
+  if (state.mode === "annual") state.savedAnnual = state.period;
   syncControlsFromState();
   writeHashState();
   resetShareFeedback();
@@ -342,10 +412,12 @@ function renderAll() {
   if (state.tab === "balance") {
     const [start, end] = parsePeriodYears(state.period);
     const balancePeriod = document.getElementById("balance-period");
-    if (balancePeriod) balancePeriod.textContent = `July 1, ${start} to July 1, ${end}.`;
+    if (balancePeriod) balancePeriod.textContent = state.startLabel ? state.startLabel + " to " + state.endLabel + "." : `July 1, ${start} to July 1, ${end}.`;
     renderTabBalance(datasets.balance, state, callbacks);
   } else if (state.tab === "migration") {
-    renderTabMigration(datasets.balance, datasets.migration, state, callbacks);
+    const migration = state.startLabel
+      ? { ...datasets.migration, flows: datasets.balance.flows } : datasets.migration;
+    renderTabMigration(datasets.balance, migration, state, callbacks);
   } else if (state.tab === "economy") {
     renderTabEconomy(datasets.balance, datasets.economy, state, callbacks);
   } else if (state.tab === "social") {
@@ -363,19 +435,24 @@ function renderAll() {
 }
 
 function wireEvents() {
-  const periods = datasets.balance.periods;
+  document.querySelectorAll("#frequency button").forEach((button) => {
+    button.addEventListener("click", () => {
+      selectMode(button.dataset.mode, button.dataset.mode === "annual" ? state.savedAnnual : state.period);
+      renderAll();
+    });
+  });
 
   document.getElementById("period-select")?.addEventListener("change", (e) => {
     state.period = e.target.value;
     renderAll();
   });
   document.getElementById("period-slider")?.addEventListener("input", (e) => {
-    state.period = periods[Number(e.target.value)];
+    state.period = datasets.balance.periods[Number(e.target.value)];
     renderAll();
   });
   document.querySelectorAll("#preset-pills .pill").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (periods.includes(btn.dataset.period)) {
+      if (datasets.balance.periods.includes(btn.dataset.period)) {
         state.period = btn.dataset.period;
         renderAll();
       }
@@ -411,7 +488,7 @@ function wireEvents() {
   const tabButtons = [...document.querySelectorAll(".tab-btn")];
   tabButtons.forEach((btn, idx) => {
     btn.addEventListener("click", () => {
-      state.tab = btn.dataset.tab;
+      selectTab(btn.dataset.tab);
       renderAll();
     });
     btn.addEventListener("keydown", (evt) => {
@@ -422,7 +499,7 @@ function wireEvents() {
           ? (idx + 1) % tabButtons.length
           : (idx - 1 + tabButtons.length) % tabButtons.length;
       const target = tabButtons[nextIdx];
-      state.tab = target.dataset.tab;
+      selectTab(target.dataset.tab);
       target.focus();
       renderAll();
     });
@@ -472,7 +549,7 @@ function wireEvents() {
 
   // Sync on browser back/forward hash navigation
   window.addEventListener("hashchange", () => {
-    readHashState(periods, datasets.balance.latest_period);
+    readHashState();
     renderAll();
   });
 
@@ -511,6 +588,9 @@ async function init() {
     const files = datasets.manifest.files || {};
 
     const loaders = [fetchJson(files.balance.path).then((d) => { datasets.balance = d; })];
+    if (files.quarterly) {
+      loaders.push(fetchJson(files.quarterly.path).then((d) => { datasets.quarterly = d; }));
+    }
     if (files.migration) {
       loaders.push(fetchJson(files.migration.path).then((d) => { datasets.migration = d; }));
     }
@@ -522,20 +602,7 @@ async function init() {
     }
     await Promise.all(loaders);
 
-    const periods = datasets.balance.periods;
-    const latest = datasets.balance.latest_period;
-    const latestEndYear = latest.split("/")[1];
-    const earliestStartYear = periods[0].split("/")[0];
-
-    const latestPill = document.getElementById("pill-latest");
-    if (latestPill) {
-      latestPill.dataset.period = latest;
-      latestPill.textContent = `${latest} Latest`;
-    }
-    const recentBtn = document.getElementById("btn-trend-recent");
-    if (recentBtn) recentBtn.textContent = `2015–${latestEndYear}`;
-    const allBtn = document.getElementById("btn-trend-all");
-    if (allBtn) allBtn.textContent = `${earliestStartYear}–${latestEndYear}`;
+    datasets.annual = datasets.balance;
     if (datasets.economy?.gdp?.years?.length) {
       const gdpYears = datasets.economy.gdp.years;
       const gMin = gdpYears[0];
@@ -546,24 +613,7 @@ async function init() {
       if (gAll) gAll.textContent = `${gMin}–${gMax}`;
     }
 
-    const sel = document.getElementById("period-select");
-    const slider = document.getElementById("period-slider");
-    if (sel) {
-      sel.innerHTML = "";
-      for (const p of [...periods].reverse()) {
-        const opt = document.createElement("option");
-        opt.value = p;
-        opt.textContent = p;
-        sel.appendChild(opt);
-      }
-    }
-    if (slider) {
-      slider.min = "0";
-      slider.max = String(periods.length - 1);
-    }
-
-    readHashState(periods, latest);
-
+    readHashState();
     const footerBuild = document.getElementById("footer-build");
     if (footerBuild) {
       const kb = (datasets.manifest.total_json_gzip_bytes / 1024).toFixed(1);
