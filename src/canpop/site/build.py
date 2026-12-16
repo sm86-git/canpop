@@ -349,13 +349,32 @@ def _build_bundle(
         ignore=shutil.ignore_patterns(".DS_Store"),
     )
 
+    # A returning browser can otherwise combine new controls with old event handlers.
+    # Version the entire module graph together, including imports between JS files.
+    modules = sorted((out_path / "js").glob("*.js"))
+    stylesheet = out_path / "css/style.css"
+    digest = hashlib.sha256()
+    for asset in [stylesheet, *modules]:
+        digest.update(asset.name.encode())
+        digest.update(asset.read_bytes())
+    version = digest.hexdigest()[:16]
+    index_path = out_path / "index.html"
+    html = index_path.read_text(encoding="utf-8")
+    for url in ("./js/app.js", "./css/style.css"):
+        html = html.replace(f'"{url}"', f'"{url}?v={version}"')
+    index_path.write_text(html, encoding="utf-8")
+    for module in modules:
+        source = module.read_text(encoding="utf-8")
+        for dependency in modules:
+            url = f"./{dependency.name}"
+            source = source.replace(f'from "{url}"', f'from "{url}?v={version}"')
+        module.write_text(source, encoding="utf-8")
+
     # Inject optional Cloudflare Web Analytics beacon only when token is explicitly provided
     token = (cf_analytics_token or "").strip()
     if token:
         if not re.fullmatch(r"[0-9a-fA-F]{16,64}", token):
             raise ValueError("Invalid Cloudflare Web Analytics token format.")
-        index_path = out_path / "index.html"
-        html = index_path.read_text(encoding="utf-8")
         beacon = (
             "  <!-- Cloudflare Web Analytics -->\n"
             f'  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" '

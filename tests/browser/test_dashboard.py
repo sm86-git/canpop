@@ -115,13 +115,20 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
             expect(page.locator("#gdp-period")).to_be_empty()
             expect(page.locator("#chart-gdp .empty-state")).to_be_visible()
         else:
+            # Stale unversioned assets from the annual-only dashboard must never run.
+            page.route("**/js/app.js", lambda route: route.fulfill(body="// stale controller"))
+            page.route("**/css/style.css", lambda route: route.fulfill(body="body{display:none}"))
             page.goto(url)
-            latest = json.loads((directory / "data/quarterly.json").read_text())["rolling"]["latest_period"]
+            windows = json.loads((directory / "data/quarterly.json").read_text())
+            latest = windows["rolling"]["latest_period"]
+            ribbon = page.locator("#kpi-ribbon")
+            expect(ribbon).to_contain_text(f"{windows['rolling']['by_period'][latest]['canada']['tot']:,}")
             expect(page.locator("#period-select")).to_have_value(latest)
             expect(page.locator('[data-mode="rolling"]')).to_have_attribute("aria-pressed", "true")
             expect(page.locator("#chart-trend .main-svg").first).to_be_visible()
             _check_viewport(page)
             page.locator('[data-mode="quarter"]').click()
+            expect(ribbon).to_contain_text(f"{windows['quarter']['by_period'][latest]['canada']['tot']:,}")
             page.reload()
             expect(page.locator('[data-mode="quarter"]')).to_have_attribute("aria-pressed", "true")
             page.locator("#tab-migration").click()
@@ -131,6 +138,8 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
             page.locator("#tab-balance").click()
             expect(page.locator("#period-select")).to_have_value(latest)
             page.locator('[data-mode="annual"]').click()
+            annual = json.loads((directory / "data/balance.json").read_text())
+            expect(ribbon).to_contain_text(f"{annual['by_period'][manifest['latest_period']]['canada']['tot']:,}")
             page.locator("#period-select").select_option("2024/2025")
             expect(page.locator("#balance-period")).to_have_text("July 1, 2024 to July 1, 2025.")
             _check_sources(page, "balance", manifest, ["17-10-0008-01", "17-10-0009-01", "17-10-0021-01"])

@@ -40,7 +40,7 @@ const datasets = {
 };
 
 async function fetchJson(path) {
-  const resp = await fetch(`./${path}`);
+  const resp = await fetch(`./${path}`, { cache: "no-cache" });
   if (!resp.ok) throw new Error(`Failed to fetch ${path} (HTTP ${resp.status})`);
   return resp.json();
 }
