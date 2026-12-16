@@ -150,3 +150,38 @@ def test_secondary_bundle_regression_and_change_detection(tmp_path):
     (previous / "migration.json").write_text(json.dumps(mig_prev), encoding="utf-8")
     (current / "migration.json").write_text(json.dumps(mig_bad), encoding="utf-8")
     assert main(["--previous", str(previous), "--current", str(current), "--out", str(out)]) == 1
+
+
+@pytest.mark.parametrize("fault", ["geography", "duplicate", "metric", "period", "flow", "latest", "starts"])
+def test_quarterly_revision_rejects_coverage_loss(tmp_path, fault):
+    from canpop.site.revisions import compare_secondary_bundles
+
+    previous, current = tmp_path / "before", tmp_path / "after"
+    previous.mkdir()
+    current.mkdir()
+    period = "2025Q3"
+    entry = payload()["by_period"]["2023/2024"]
+    entry["rows"][0]["starts"] = 42
+    entry["canada"]["stock"] = 123
+    window = dict(periods=[period], latest_period=period, by_period={period: entry},
+                  flows={period: [[0, 1, 100]]})
+    bundle = dict(schema_version=1, quarter=window, rolling=deepcopy(window))
+    (previous / "quarterly.json").write_text(json.dumps(bundle))
+    rows = entry["rows"]
+    if fault == "geography":
+        rows.pop()
+    elif fault == "duplicate":
+        rows.append(rows[0])
+    elif fault == "metric":
+        del rows[1]["npr"]
+    elif fault == "period":
+        window["periods"].clear()
+    elif fault == "flow":
+        del window["flows"][period]
+    elif fault == "latest":
+        window["latest_period"] = "2024Q2"
+    elif fault == "starts":
+        del rows[0]["starts"]
+    (current / "quarterly.json").write_text(json.dumps(bundle))
+    with pytest.raises(ValueError):
+        compare_secondary_bundles(previous, current)

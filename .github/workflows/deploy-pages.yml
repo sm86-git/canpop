@@ -44,7 +44,7 @@ jobs:
         run: uv sync --frozen --python 3.12 --extra dev
 
       - name: Run fast offline unit tests before downloading data
-        run: uv run pytest -v -W error tests/test_alignment.py tests/test_revisions.py tests/test_datasets.py -k "alignment or compare or report or invalid or cli or secondary or validation_and_year_gap_guards or quarter_starts"
+        run: uv run pytest -v -W error tests/test_alignment.py tests/test_revisions.py tests/test_datasets.py tests/test_quarterly.py -k "test_quarterly or alignment or compare or report or invalid or cli or secondary or validation_and_year_gap_guards or quarter_starts"
 
       - name: Compare weekly downloads with the deployed archives
         id: weekly
@@ -134,7 +134,7 @@ jobs:
         run: uv sync --frozen --python 3.11 --extra dev
 
       - name: Run offline unit tests on Python 3.11
-        run: uv run pytest -v -W error tests/test_alignment.py tests/test_revisions.py tests/test_datasets.py -k "alignment or compare or report or invalid or cli or secondary or validation_and_year_gap_guards or quarter_starts"
+        run: uv run pytest -v -W error tests/test_alignment.py tests/test_revisions.py tests/test_datasets.py tests/test_quarterly.py -k "test_quarterly or alignment or compare or report or invalid or cli or secondary or validation_and_year_gap_guards or quarter_starts"
 
   deploy:
     if: >-

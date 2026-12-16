@@ -17,7 +17,7 @@ REGIONAL_FIELDS = NATIONAL_FIELDS | frozenset(
 )
 
 
-def _index_balance(payload: dict) -> dict:
+def _index_balance(payload: dict, *, quarterly: bool = False) -> dict:
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise ValueError("Unsupported balance schema version. Expected 1.")
     periods, by_period = payload.get("periods"), payload.get("by_period")
@@ -28,7 +28,11 @@ def _index_balance(payload: dict) -> dict:
 
     indexed = {}
     for period in periods:
-        parse_period(period)
+        if quarterly:
+            if not re.fullmatch(r"[0-9]{4}Q[1-4]", period):
+                raise ValueError(f"Invalid quarter {period}.")
+        else:
+            parse_period(period)
         entry = by_period[period]
         if not isinstance(entry, dict) or not isinstance(entry.get("rows"), list) or not entry["rows"]:
             raise ValueError(f"{period} has no regional rows.")
@@ -129,6 +133,23 @@ def _nested_get(obj: dict, dotted: str) -> object:
     return cur
 
 
+def _quarterly_index(window: dict) -> dict:
+    """Compare observations by jurisdiction, independent of ranking order."""
+    if not isinstance(window, dict):
+        raise ValueError("Missing quarterly reporting window.")
+    indexed = _index_balance({**window, "schema_version": 1}, quarterly=True)
+    if (window["periods"] != sorted(indexed) or window.get("latest_period") != max(indexed)
+            or not isinstance(window.get("flows"), dict) or set(window["flows"]) != set(indexed)):
+        raise ValueError("Quarterly periods, latest period and corridors disagree.")
+    for period, rows in indexed.items():
+        if type(rows["Canada"].get("stock")) is not int:
+            raise ValueError(f"Missing NPR stock for {period}.")
+        for geo, row in rows.items():
+            if "starts" in row and type(row["starts"]) is not int:
+                raise ValueError(f"Invalid housing starts for {geo} {period}.")
+    return indexed
+
+
 def compare_secondary_bundles(previous_dir: Path, current_dir: Path) -> dict[str, dict[str, object]]:
     """Verify non-regression and summarize revisions across migration, economy, and social JSONs."""
     summary: dict[str, dict[str, object]] = {}
@@ -153,6 +174,19 @@ def compare_secondary_bundles(previous_dir: Path, current_dir: Path) -> dict[str
             or curr_obj.get("schema_version") != 1
         ):
             raise ValueError(f"Unsupported schema version in {filename}. Expected 1.")
+
+        if filename == "quarterly.json":
+            for mode in ("quarter", "rolling"):
+                old = _quarterly_index(prev_obj.get(mode))
+                new = _quarterly_index(curr_obj.get(mode))
+                for period in old.keys() & new.keys():
+                    for geo, row in old[period].items():
+                        if geo not in new[period] or row.keys() - new[period][geo].keys():
+                            raise ValueError(f"{mode} {period} lost coverage for {geo}.")
+                # Keep the boundaries in the comparison but ignore row order.
+                for obj, index in ((prev_obj, old), (curr_obj, new)):
+                    for period, rows in index.items():
+                        obj[mode]["by_period"][period]["rows"] = rows
 
         file_summary: dict[str, object] = {}
         for label, keys_path, data_path in specs:

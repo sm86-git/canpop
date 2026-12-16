@@ -93,7 +93,7 @@ def test_js_frontend_syntax_parity_and_renders(
     built_full_site: tuple[Path, dict[str, object]],
     tmp_path: Path,
 ) -> None:
-    """Verify JS syntax, Python<->JS alignment parity vectors, and 880 panel renders."""
+    """Verify JS syntax, Python<->JS alignment parity vectors, and annual, rolling and quarterly panel renders."""
     node_bin = shutil.which("node")
     if not node_bin:
         if os.environ.get("CI"):
@@ -228,6 +228,7 @@ def test_build_site_cleans_stale_files_and_validates_phases(tmp_path: Path) -> N
     manifest = build_site(data_dir=DATA_DIR, out_dir=out_dir, phases={1}, skip_pngs=True)
     assert manifest["included_phases"] == [1]
     assert set(manifest["files"].keys()) == {"balance"}
+    assert not (out_dir / "data/quarterly.json").exists()
     assert set(manifest["source_zips"].keys()) == {"17100008", "17100009", "17100021"}
     # Default build ships zero third-party analytics beacons
     assert "cloudflareinsights.com" not in (out_dir / "index.html").read_text(encoding="utf-8")
@@ -388,3 +389,52 @@ def test_weekly_check_detects_changed_and_new_tables(built_full_site):
         baseline["17100009"] = {"sha256": "outdated"}
         del baseline["17100040"]
         assert set(check(baseline, DATA_DIR)) == {"17100009", "17100040"}
+
+
+def test_versioned_asset_graph(built_full_site):
+    import re
+
+    site, _ = built_full_site
+    html = (site / "index.html").read_text()
+    version = re.search(r'js/app\.js\?v=([a-f0-9]{16})"', html).group(1)
+    assert f'css/style.css?v={version}"' in html
+    for module in (site / "js").glob("*.js"):
+        for path in re.findall(r'from ["\'](\./[^"\']+)["\']', module.read_text()):
+            filename, _, query = path.partition("?")
+            assert query == f"v={version}", (module.name, path)
+            assert (module.parent / filename).is_file()
+
+
+def test_weekly_download_failure_never_means_unchanged(tmp_path, monkeypatch):
+    import runpy
+
+    check = runpy.run_path(str(JS_TEST_SCRIPT.parents[1] / "scripts/check-weekly.py"))["changed_tables"]
+
+    def offline(table, data_dir, refresh):
+        assert refresh is True
+        raise TimeoutError("StatCan unavailable")
+
+    monkeypatch.setitem(check.__globals__, "ensure_dataset", offline)
+    with pytest.raises(TimeoutError, match="StatCan unavailable"):
+        check({}, tmp_path)
+
+
+def test_quarterly_revision_accepts_reordering_and_reports_changes(built_full_site, tmp_path):
+    from canpop.site.revisions import compare_secondary_bundles
+
+    site, _ = built_full_site
+    previous = site / "data"
+    bundle = json.loads((previous / "quarterly.json").read_text())
+    quarter = bundle["quarter"]
+    key = quarter["latest_period"]
+    quarter["by_period"][key]["rows"].reverse()
+    quarter["flows"][key][0][2] += 1
+    bundle["rolling"]["by_period"][key]["canada"]["stock"] += 1
+    (tmp_path / "quarterly.json").write_text(json.dumps(bundle))
+    for name in ("migration", "economy", "social"):
+        shutil.copy(previous / f"{name}.json", tmp_path)
+    summary = compare_secondary_bundles(previous, tmp_path)["quarterly.json"]
+    assert summary["quarter"]["changed"] == 0
+    assert summary["quarter_corridors"]["changed"] == 1
+    assert summary["rolling"]["changed"] == 1
+    assert summary["rolling_corridors"]["changed"] == 0

@@ -218,3 +218,73 @@ def test_share_view_reopens_chart_settings(browser, release_site, clipboard_avai
         expect(fresh.locator("#btn-backlog-ratio")).to_have_attribute("aria-pressed", "true")
         expect(fresh.locator("#btn-gdp-all")).to_have_attribute("aria-pressed", "true")
         expect(fresh.locator("#chart-housing-backlog")).to_contain_text("4-Year Coverage Ratio")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_window_controls_update_chart_table_and_shared_state(browser, release_site, width):
+    from playwright.sync_api import expect
+
+    url, directory = release_site
+    windows = json.loads((directory / "data/quarterly.json").read_text())
+    annual = json.loads((directory / "data/balance.json").read_text())
+    errors = []
+    with browser.new_context(viewport={"width": width, "height": 900}, timezone_id="America/Toronto") as context:
+        context.route("**/static.cloudflareinsights.com/**", lambda r: r.fulfill(status=204))
+        page = context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(f"{url}/#mode=quarter&period=2024Q1&terr=1&focus=Nunavut&scale=count")
+        select = page.locator("#period-select")
+        expect(select).to_have_value("2024Q1")
+        expect(page.locator("#balance-period")).to_have_text("Jan 1, 2024 to Apr 1, 2024.")
+        page.locator("#period-slider").press("ArrowRight")
+        expect(select).to_have_value("2024Q2")
+        for mode in ("rolling", "quarter", "annual", "rolling", "quarter", "annual"):
+            button = page.locator(f'[data-mode="{mode}"]')
+            button.press("Enter")
+            expect(button).to_have_attribute("aria-pressed", "true")
+            data = annual if mode == "annual" else windows[mode]
+            period = select.input_value()
+            assert period in data["periods"]
+            expected = data["by_period"][period]
+            expect(page.locator("#focus-select")).to_have_value("Nunavut")
+            expect(page.locator("#balance-tbody tr")).to_have_count(13)
+            expect(page.locator("#balance-tbody tr:first-child td")).to_have_count(7 if mode == "annual" else 8)
+            expect(page.locator("#kpi-ribbon")).to_contain_text(f"{expected['canada']['tot']:,}")
+            expected_totals = [r["tot"] for r in expected["rows"]]
+            page.wait_for_function("""totals => JSON.stringify(document.querySelector('#chart-balance')
+                .data?.at(-1).x) === JSON.stringify(totals)""", arg=expected_totals, timeout=5000)
+            assert page.locator("#period-slider").get_attribute("max") == str(len(data["periods"]) - 1)
+        page.locator('[data-mode="quarter"]').click()
+        select.select_option("2021Q3")
+        page.locator("#tab-migration").click()
+        expect(page.locator("#corridor-title")).to_contain_text("2021Q3")
+        page.locator("#tab-social").click()
+        expect(page.locator("#frequency")).to_be_hidden()
+        page.locator("#tab-balance").click()
+        expect(select).to_have_value("2021Q3")
+        page.reload()
+        expect(select).to_have_value("2021Q3")
+        expect(page.locator("#focus-select")).to_have_value("Nunavut")
+        page.locator("#pill-latest").click()
+        expect(select).to_have_value(windows["quarter"]["latest_period"])
+        page.locator("#btn-prov-only").click()
+        expect(page.locator("#focus-select")).to_have_value("")
+        expect(page.locator("#balance-tbody tr")).to_have_count(10)
+        assert not errors
+
+
+def test_annual_only_manifest_handles_quarter_link(browser, release_site):
+    from playwright.sync_api import expect
+
+    url, directory = release_site
+    manifest = json.loads((directory / "data/manifest.json").read_text())
+    manifest["files"] = {"balance": manifest["files"]["balance"]}
+    with browser.new_context() as context:
+        context.route("**/static.cloudflareinsights.com/**", lambda r: r.fulfill(status=204))
+        context.route("**/data/manifest.json", lambda r: r.fulfill(json=manifest))
+        page = context.new_page()
+        page.goto(f"{url}/#mode=quarter&period=2024Q1")
+        expect(page.locator("#period-select")).to_have_value(manifest["latest_period"])
+        expect(page.locator("#frequency")).to_be_hidden()
+        expect(page.locator("#chart-balance .main-svg").first).to_be_visible()
+        assert "mode=" not in page.url

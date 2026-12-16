@@ -396,6 +396,42 @@ for (const period of balance.periods) {
   }
 }
 
+// Check the rendered values for every quarterly endpoint, including scoped corridors.
+const quarterly = readJson("quarterly.json");
+for (const mode of ["quarter", "rolling"]) {
+  const series = { ...balance, ...quarterly[mode] };
+  for (const period of series.periods) {
+    const entry = series.by_period[period];
+    for (const includeTerritories of [false, true]) {
+      const state = { ...baseState, period, mode, includeTerritories, startLabel: entry.start };
+      const rows = entry.rows.filter(r => includeTerritories || balance.provinces.includes(r.geo));
+      for (const scale of ["pct", "count"]) {
+        renderTabBalance(series, { ...state, scale }, noopCallbacks);
+        const total = plotCalls.get("chart-balance").traces.at(-1);
+        assert.deepEqual(total.x, rows.map(r => scale === "pct" ? r.tot_pct : r.tot));
+        const trend = plotCalls.get("chart-trend").traces[0];
+        assert.ok(trend.x.includes(period) && trend.x.length <= 12);
+        assert.equal(trend.y[trend.x.indexOf(period)], entry.canada.tot_pct);
+        renders++;
+      }
+      renderTabMigration(series, { ...migration, flows: series.flows }, state, noopCallbacks);
+      const matrix = plotCalls.get("chart-corridors").traces[0];
+      assert.equal(matrix.z.length, rows.length);
+      for (const [i, row] of matrix.z.entries()) {
+        assert.equal(row[i], null);
+        for (const [j, value] of row.entries()) {
+          if (i !== j) assert.equal(value + matrix.z[j][i], 0);
+        }
+        if (includeTerritories) {
+          const geo = rows.find(r => migration.labels[r.geo] === matrix.y[i]);
+          assert.equal(row.reduce((sum, n) => sum + n, 0) + geo.inter, 0);
+        }
+      }
+      renders++;
+    }
+  }
+}
+
 // Force lag even after newer GDP is published. The x-axis must describe the
 // population actually used to compute each point's GDP per capita growth.
 const through2025 = { ...economy, gdp: { ...economy.gdp, years: [2025] } };
@@ -514,5 +550,5 @@ assert.equal(new URLSearchParams(window.location.hash.slice(1)).get("corridors")
 assert.equal(plotCalls.get("chart-corridors").traces[0].type, "bar");
 
 console.log(
-  `JS frontend test suite PASSED (${renders} panel renders across ${balance.periods.length} periods).`
+  `JS frontend test suite PASSED (${renders} panel renders across annual and quarterly windows).`
 );

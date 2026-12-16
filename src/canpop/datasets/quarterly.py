@@ -1,6 +1,8 @@
 """Quarterly flows use quarter starts. Population stocks use both boundaries."""
 
 from itertools import permutations
+import math
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -9,6 +11,7 @@ from canpop.data import PROVINCES, TERRITORIES, _read_statcan_csv, ensure_datase
 
 GEOS = (*PROVINCES, *TERRITORIES)
 START = "2021-07"
+QUARTER = re.compile(r"[0-9]{4}-(?:01|04|07|10)(?:-01)?")
 TABLES = {
     "17100020": ("Interprovincial migration", {"In-migrants": "in_m", "Out-migrants": "out_m"}),
     "17100040": ("Components of population growth", {
@@ -36,8 +39,10 @@ def _observations(data_dir, refresh):
                 key = category.removesuffix(", province of destination")
                 if geo not in GEOS or key not in GEOS or key == geo:
                     continue
-            index = (date, geo, key)
-            if index in values or uom != unit or scale != "units" or pd.isna(value) or int(value) != value:
+            index = (date[:7], geo, key)
+            if (not QUARTER.fullmatch(date) or index in values or uom != unit
+                    or scale != "units" or pd.isna(value) or not math.isfinite(value)
+                    or int(value) != value or (value < 0 and key not in ("npr", "emig"))):
                 raise ValueError(f"Invalid or duplicate {table} observation {index}")
             values[index] = int(value)
     return values
@@ -71,11 +76,29 @@ def export_quarterly(data_dir, refresh, population, annual, migration, housing=N
         if geo not in (*GEOS, "Canada"):
             continue
         key = (date[:7], geo)
-        if key in stocks or scale != "units" or pd.isna(value) or value <= 0 or int(value) != value:
+        if (not QUARTER.fullmatch(date) or key in stocks or scale != "units"
+                or pd.isna(value) or not math.isfinite(value) or value <= 0 or int(value) != value):
             raise ValueError(f"Invalid quarterly population {key}")
         stocks[key] = int(value)
+    if not stocks:
+        raise ValueError("No quarterly population observations")
     values = _observations(data_dir, refresh)
     dates = pd.date_range(START, max(stocks)[0], freq="QS").strftime("%Y-%m").tolist()
+    permits = migration["npr_permits"]
+    permit_dates = {date: i for i, date in enumerate(permits["dates"])}
+    npr = {}
+    for month in dates:
+        for geo in (*GEOS, "Canada"):
+            try:
+                total = permits["by_geo"][geo]["total"][permit_dates[month + "-01"]]
+            except (KeyError, IndexError) as exc:
+                raise ValueError(f"Missing NPR stock {geo} {month}") from exc
+            if type(total) is not int or total < 0:
+                raise ValueError(f"Invalid NPR stock {geo} {month}")
+            npr[month, geo] = total
+        if sum(npr[month, g] for g in GEOS) != npr[month, "Canada"]:
+            raise ValueError(f"NPR Canada mismatch {month}")
+
     result = {"schema_version": 1}
     for mode, width in (("quarter", 1), ("rolling", 4)):
         periods, flows = {}, {}
@@ -106,9 +129,11 @@ def export_quarterly(data_dir, refresh, population, annual, migration, housing=N
                         for k in ("tot", "births", "deaths", "imm", "emig", "npr", "inter"):
                             if r[k] != rows[GEOS.index(r["geo"])][k]:
                                 raise ValueError(f"Annual mismatch {year} {r['geo']} {k}")
-            permits = migration["npr_permits"]
-            idx = permits["dates"].index(end + "-01")
-            ca["stock"] = permits["by_geo"]["Canada"]["total"][idx]
+            for row in [ca, *rows]:
+                geo = row["geo"]
+                if npr[end, geo] - npr[start, geo] != row["npr"]:
+                    raise ValueError(f"NPR stock and flow mismatch {geo} {period}")
+            ca["stock"] = npr[end, "Canada"]
             periods[period] = dict(start=start, end=end, canada=ca,
                                    rows=sorted(rows, key=lambda r: -r["tot_pct"]))
             flows[period] = [pair for pair in pairs if pair[2]]
