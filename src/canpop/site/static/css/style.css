@@ -399,8 +399,7 @@ summary.dl-link::-webkit-details-marker {
 .neg { color: var(--negative); }
 .pos { color: var(--positive); }
 
-.tab-panel { display: none; }
-.tab-panel.active { display: block; }
+
 
 /* Grid layouts & cards */
 .grid-hero {
@@ -691,7 +690,7 @@ a:focus-visible {
 .kpi-card:first-child {padding-left:0}
 .kpi-value {font:600 clamp(1.6rem,3.3vw,2.25rem) var(--font-sans);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 .kpi-card:last-child .kpi-value {color:var(--accent)}
-.grid-two,.grid-hero {display:contents}
+.grid-two,.grid-hero {display:block;margin:0}
 .card,.grid-hero .card,.grid-two .card {margin-bottom:24px;padding:28px 32px;border-radius:14px;box-shadow:none}
 .card h2 {font-size:1.25rem}
 .story h2 {font-size:clamp(1.5rem,3vw,2rem)}

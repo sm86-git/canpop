@@ -224,6 +224,8 @@ function renderCrimePanel(crimeData, rows, availablePeriods, state, callbacks) {
   const badge = document.getElementById("badge-crime");
   if (!el || !window.Plotly) return;
 
+  const figures = document.getElementById("crime-figures");
+  if (figures) figures.hidden = true;
   const align = resolveSecondaryYear(
     state.period,
     crimeData.years,
@@ -258,6 +260,19 @@ function renderCrimePanel(crimeData, rows, availablePeriods, state, callbacks) {
     setBadge(badge, "unavailable", `No CSI data (${align.matchedYear})`);
     renderEmptyState("chart-crime", `No CSI data for ${align.matchedYear}`, crimeData.note);
     return;
+  }
+
+  if (figures) {
+    const tbody = document.getElementById("crime-rows");
+    tbody.replaceChildren();
+    for (const point of pts) {
+      const tr = tbody.insertRow();
+      tr.insertCell().textContent = point.geo;
+      tr.insertCell().textContent = fmtFixed(point.csi, 1);
+      tr.insertCell().textContent = fmtFixed(point.vcsi, 1);
+    }
+    figures.querySelector("summary").textContent = "View crime severity figures · " + align.matchedYear;
+    figures.hidden = false;
   }
 
   const yLabels = pts.map((p) => p.label);

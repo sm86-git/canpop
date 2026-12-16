@@ -93,7 +93,8 @@ export function syncViews(state, current) {
   select.value = state.chart;
   for (const id of analyses.keys()) {
     const card = el(id === "table" ? "balance-table" : "chart-" + id).closest("article");
-    card.hidden = !!state.chart && id !== state.chart;
+    // Use a single visibility decision for the selected analysis and legacy grouped links.
+    card.hidden = state.chart ? id !== state.chart : card.closest("[data-group]").dataset.group !== state.tab;
   }
 }
 

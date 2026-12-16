@@ -7,7 +7,7 @@
 
 [**Open the live dashboard**](https://sm86-git.github.io/canpop/)
 
-Explore population growth across Canada’s provinces and territories using 17 Statistics Canada tables. The dashboard opens on the latest rolling 12 months. The Python pipeline also generates annual print charts at 250 DPI.
+Explore population growth across Canada’s provinces and territories using 17 Statistics Canada tables. The dashboard opens on the latest rolling 12 months with all 13 provinces and territories. Choose Provinces (10) under Filters & history to exclude territories. Previously shared links retain their scope. The Python pipeline also generates annual print charts at 250 DPI.
 
 ## Find a view
 

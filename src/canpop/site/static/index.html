@@ -84,8 +84,8 @@
       <div class="control-group">
         <span class="control-label" id="lbl-jurisdictions">Jurisdictions</span>
         <div class="segmented" role="group" aria-labelledby="lbl-jurisdictions">
-          <button type="button" id="btn-prov-only" class="seg-btn active" aria-pressed="true">Provinces (10)</button>
-          <button type="button" id="btn-with-terr" class="seg-btn" aria-pressed="false">All (13)</button>
+          <button type="button" id="btn-prov-only" class="seg-btn" aria-pressed="false">Provinces (10)</button>
+          <button type="button" id="btn-with-terr" class="seg-btn active" aria-pressed="true">All (13)</button>
         </div>
       </div>
 
@@ -153,7 +153,7 @@
     </section>
     <main id="panel-root" hidden>
       <!-- TAB 1: DEMOGRAPHIC BALANCE -->
-      <section class="tab-panel active" id="panel-balance" aria-label="Population" data-tab-panel="balance">
+      <section aria-label="Population" data-group="balance">
         <div class="grid-hero">
           <article class="card">
             <div class="card-header">
@@ -243,7 +243,7 @@
       </section>
 
       <!-- TAB 2: CORRIDORS & PERMIT MIX -->
-      <section class="tab-panel" id="panel-migration" aria-label="Migration" data-tab-panel="migration">
+      <section aria-label="Migration" data-group="migration">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
@@ -284,7 +284,7 @@
       </section>
 
       <!-- TAB 3: HOUSING & ECONOMY -->
-      <section class="tab-panel" id="panel-economy" aria-label="Housing and economy" data-tab-panel="economy">
+      <section aria-label="Housing and economy" data-group="economy">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
@@ -335,7 +335,7 @@
       </section>
 
       <!-- TAB 4: AGE, CRIME & HEALTH -->
-      <section class="tab-panel" id="panel-social" aria-label="Demographics and quality of life" data-tab-panel="social">
+      <section aria-label="Demographics and quality of life" data-group="social">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
@@ -357,6 +357,16 @@
               <span class="badge" id="badge-crime">Loading…</span>
             </div>
             <div id="chart-crime" class="chart-box chart-med"></div>
+            <details id="crime-figures" class="detail" hidden>
+              <summary>View crime severity figures</summary>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Jurisdiction</th><th>Overall CSI</th><th>Violent CSI</th></tr></thead>
+                  <tbody id="crime-rows"></tbody>
+                </table>
+              </div>
+              <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=3510002601">Statistics Canada · Table 35-10-0026-01</a>
+            </details>
           </article>
         </div>
 
@@ -374,7 +384,7 @@
       </section>
 
       <!-- TAB 5: STRUCTURAL SIGNALS (SECOND-ORDER MULTI-YEAR ANALYTICS) -->
-      <section class="tab-panel" id="panel-signals" aria-label="Long-term trends" data-tab-panel="signals">
+      <section aria-label="Long-term trends" data-group="signals">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">

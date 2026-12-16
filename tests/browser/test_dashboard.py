@@ -142,7 +142,7 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
             page.keyboard.press("Escape")
             expect(page.locator("#estimate-note")).to_be_hidden()
             expect(page.locator("#national-history .main-svg").first).to_be_visible()
-            expect(page.locator("#ranking button")).to_have_count(10)
+            expect(page.locator("#ranking button")).to_have_count(13)
             expect(page.locator("#kpi-ribbon .kpi-card")).to_have_count(3)
             expect(page.locator("#drivers strong").last).to_contain_text(f"{windows['rolling']['by_period'][latest]['canada']['tot']:,}")
             _check_viewport(page)
@@ -180,7 +180,7 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
                 _check_viewport(page)
             if width == 390:
                 open_analysis(page, "table")
-                table = page.locator(".table-wrap")
+                table = page.locator(".table-wrap:has(#balance-table)")
                 assert table.evaluate("(el) => el.scrollWidth > el.clientWidth")
                 open_analysis(page, "housing-backlog")
             open_analysis(page, "housing-backlog")
@@ -363,3 +363,52 @@ def test_comparison_and_exploration(browser, release_site, width):
         expect(page.locator("#balance-table")).to_be_visible()
         expect(page.locator("#period-select")).to_have_value("2024Q1")
         assert not errors
+
+
+def test_quality_of_life_from_topic_and_shared_scope(browser, release_site):
+    from playwright.sync_api import expect
+
+    url, _ = release_site
+    with browser.new_context() as context:
+        context.route("**/static.cloudflareinsights.com/**", lambda r: r.fulfill(status=204))
+        page = context.new_page()
+        page.goto(url)
+        expect(page.locator("#ranking button")).to_have_count(13)
+        page.locator('[data-view="explore"]').click()
+        page.locator('#topics [data-topic="Quality of life"]').click()
+        expect(page.locator("#chart-crime .main-svg").first).to_be_visible()
+        expect(page.locator("#chart-crime .barlayer .trace").first.locator(".point")).to_have_count(13)
+        page.locator("#crime-figures summary").click()
+        expect(page.locator("#crime-rows tr")).to_have_count(13)
+        page.locator("#period-select").select_option("1971/1972")
+        expect(page.locator("#chart-crime .empty-state")).to_be_visible()
+        expect(page.locator("#crime-figures")).to_be_hidden()
+        page.locator("#period-select").select_option("2025/2026")
+        expect(page.locator("#chart-crime .main-svg").first).to_be_visible()
+        open_filters(page)
+        page.locator("#btn-prov-only").click()
+        page.reload()
+        expect(page.locator("#crime-rows tr")).to_have_count(10)
+        page.goto(url + "/#tab=balance&period=2025/2026")
+        expect(page.locator("#balance-tbody tr")).to_have_count(10)
+        page.goto(url + "/#tab=balance&period=1985/1986&terr=1")
+        expect(page.locator("#balance-tbody tr")).to_have_count(12)
+
+
+def test_healthcare_direct_link_and_sibling_charts(browser, release_site):
+    from playwright.sync_api import expect
+
+    url, _ = release_site
+    with browser.new_context(viewport={"width": 1265, "height": 830}) as context:
+        context.route("**/static.cloudflareinsights.com/**", lambda r: r.fulfill(status=204))
+        page = context.new_page()
+        page.goto(url + "/#view=explore&tab=social&chart=health&period=2025%2F2026&terr=1")
+        # The selected card must be independent of the old shared panel selectors.
+        page.add_style_tag(content="#panel-social, .tab-panel {display:none!important}")
+        expect(page.locator("#chart-health .scatterlayer .point")).to_have_count(10)
+        expect(page.locator("#chart-health .scatterlayer .point").first).to_be_visible()
+        expect(page.locator("#badge-health")).to_contain_text("provinces only")
+        for key in ("crime", "age-fertility", "health"):
+            page.locator("#analysis").select_option(key)
+            expect(page.locator(f"#chart-{key} .main-svg").first).to_be_visible()
+            expect(page.locator("#panel-root article:visible")).to_have_count(1)

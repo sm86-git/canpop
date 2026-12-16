@@ -26,7 +26,7 @@ const VIEW_OPTIONS = [
 const state = {
   tab: "balance",
   period: "2025/2026",
-  includeTerritories: false,
+  includeTerritories: true,
   focusGeo: "",
   ...Object.fromEntries(VIEW_OPTIONS.map(([, prop, defaultValue]) => [prop, defaultValue])),
   tableSort: { key: "rank", dir: "asc" },
@@ -130,7 +130,8 @@ function readHashState() {
   state.savedWindow = null;
   state.savedAnnual = null;
   selectMode(params.get("mode") || (period ? "annual" : "rolling"), period);
-  state.includeTerritories = params.get("terr") === "1";
+  // Older shared links omitted terr for provinces-only results.
+  state.includeTerritories = params.has("terr") ? params.get("terr") === "1" : !period && !tab;
   state.focusGeo = params.get("focus") || "";
   for (const [key, prop, defaultValue, alternate] of VIEW_OPTIONS) {
     state[prop] = params.get(key) === alternate ? alternate : defaultValue;
@@ -151,7 +152,7 @@ function writeHashState() {
   if (state.view === "compare") state.compare.forEach(geo => params.append("geo", geo));
   params.set("period", state.period);
   if (state.mode !== "annual") params.set("mode", state.mode);
-  if (state.includeTerritories) params.set("terr", "1");
+  params.set("terr", state.includeTerritories ? "1" : "0");
   if (state.focusGeo) params.set("focus", state.focusGeo);
   for (const [key, prop, defaultValue] of VIEW_OPTIONS) {
     if (state[prop] !== defaultValue) params.set(key, state[prop]);
@@ -339,9 +340,7 @@ function syncControlsFromState() {
   if (clearBtn) clearBtn.hidden = !state.focusGeo;
 
   syncViews(state, periodObj);
-  document.querySelectorAll(".tab-panel").forEach((panel) => {
-    panel.classList.toggle("active", panel.dataset.tabPanel === state.tab);
-  });
+
 }
 
 const callbacks = {
