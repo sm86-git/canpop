@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 from datetime import datetime, timezone
 from functools import partial
 import gzip
@@ -18,6 +19,7 @@ import shutil
 import sys
 import tempfile
 import urllib.error
+import zipfile
 
 import pandas as pd
 
@@ -45,6 +47,31 @@ PHASE_TABLES: dict[int, tuple[str, ...]] = {
     3: ("34100135", "18100005", "36100222", "11100190"),
     4: ("17100005", "13100418", "35100026", "13100905"),
 }
+
+
+def _population_status(data_dir: Path, last_reference: str) -> dict[str, str]:
+    """Read the vintage of each quarter-end population from the table notes."""
+    with zipfile.ZipFile(data_dir / "17100009-eng.zip") as archive:
+        try:
+            lines = archive.read("17100009_MetaData.csv").decode("utf-8-sig").splitlines()
+        except KeyError:
+            return {}
+    date = r"((?:January|April|July|October) 1, [0-9]{4})"
+    status = {}
+    for row in csv.reader(lines):
+        if len(row) != 2 or not row[1].startswith("Estimates are "):
+            continue
+        for label, start, end in re.findall(
+            rf"(final|updated|preliminary) (?:intercensal|postcensal) from {date}"
+            rf"(?: to {date}|(?=\.))", row[1]
+        ):
+            if not end and label != "preliminary":
+                continue
+            # The open-ended preliminary range ends at this archive's last reference date.
+            last = end or last_reference
+            for period in pd.date_range(start, last, freq="QS"):
+                status[period.strftime("%Y-%m")] = label
+    return status
 
 
 def _collect_source_provenance(
@@ -468,6 +495,7 @@ def _build_bundle(
         "files": files_meta,
         "total_json_gzip_bytes": total_gz,
         "source_zips": source_zips,
+        "population_status": _population_status(data_path, core_frames[1]["REF_DATE"].max()),
         "downloads": downloads_meta,
     }
     _write_strict_json(data_out / "manifest.json", manifest)

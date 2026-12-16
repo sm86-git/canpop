@@ -4,6 +4,7 @@
  */
 
 import { fmtInt, fmtSignedInt, fmtSignedPct, parsePeriodYears } from "./theme.js";
+import { analyses, wireViews, syncViews, renderOverview, renderComparison } from "./views.js";
 import { renderTabBalance } from "./tab_balance.js";
 import { renderTabMigration } from "./tab_migration.js";
 import { renderTabEconomy } from "./tab_economy.js";
@@ -50,7 +51,7 @@ const dateLabel = (month) => new Date(month + "-01T00:00:00Z").toLocaleDateStrin
 );
 
 function selectMode(mode, period) {
-  const supportsWindows = datasets.quarterly && ["balance", "migration"].includes(state.tab);
+  const supportsWindows = datasets.quarterly && supportsQuarterly(state.tab);
   const windowData = supportsWindows && ["rolling", "quarter"].includes(mode)
     ? datasets.quarterly[mode] : null;
   state.mode = windowData ? mode : "annual";
@@ -96,14 +97,20 @@ function selectMode(mode, period) {
     : "12-month population growth. The dashed line marks the selected period.";
 }
 
+function supportsQuarterly(tab) {
+  return ["balance", "migration"].includes(tab) || state.chart === "npr-share";
+}
+
 function selectTab(tab) {
   state.tab = tab;
-  if (!["balance", "migration"].includes(tab) && state.mode !== "annual") {
+  if (!supportsQuarterly(tab) && state.mode !== "annual") {
     state.savedWindow = [state.mode, state.period];
     selectMode("annual", state.savedAnnual);
-  } else if (["balance", "migration"].includes(tab) && state.savedWindow) {
+  } else if (supportsQuarterly(tab) && state.savedWindow) {
     selectMode(...state.savedWindow);
     state.savedWindow = null;
+  } else {
+    selectMode(state.mode, state.period);
   }
 }
 
@@ -112,6 +119,14 @@ function readHashState() {
   const tab = params.get("tab");
   const period = params.get("period");
   state.tab = VALID_TABS.has(tab) ? tab : "balance";
+  const view = params.get("view");
+  state.view = ["overview", "compare", "explore"].includes(view) ? view :
+    (tab || period ? "explore" : "overview");
+  state.chart = state.view === "explore" && analyses.has(params.get("chart")) ? params.get("chart") : "";
+  if (state.chart) state.tab = analyses.get(state.chart).tab;
+  if (state.view !== "explore") state.tab = "balance";
+  state.lastChart = "";
+  state.compare = params.getAll("geo");
   state.savedWindow = null;
   state.savedAnnual = null;
   selectMode(params.get("mode") || (period ? "annual" : "rolling"), period);
@@ -128,7 +143,12 @@ function readHashState() {
 
 function writeHashState() {
   const params = new URLSearchParams();
-  params.set("tab", state.tab);
+  params.set("view", state.view);
+  if (state.view === "explore") {
+    params.set("tab", state.tab);
+    if (state.chart) params.set("chart", state.chart);
+  }
+  if (state.view === "compare") state.compare.forEach(geo => params.append("geo", geo));
   params.set("period", state.period);
   if (state.mode !== "annual") params.set("mode", state.mode);
   if (state.includeTerritories) params.set("terr", "1");
@@ -185,10 +205,27 @@ function renderMastheadAndDownloads() {
 
   const sub = document.getElementById("subtitle");
   if (sub) {
-    sub.textContent =
-      `Where Canada is growing, shrinking & why  |  ${scopeText}  |  ` +
-      (state.startLabel ? state.startLabel + " – " + state.endLabel : `July 1, ${y0} – July 1, ${y1}`) +
-      "  |  Ranked by population growth rate";
+    const range = state.startLabel ? state.startLabel + " – " + state.endLabel : `July 1, ${y0} – July 1, ${y1}`;
+    sub.textContent = range;
+    document.getElementById("scope").textContent = state.view === "explore" ? scopeText : "";
+    const end = periodObj.end || y1 + "-07";
+    const status = datasets.manifest.population_status?.[end];
+    const notes = {
+      preliminary: "Statistics Canada may revise this population estimate as more data become available.",
+      updated: "Statistics Canada has revised this population estimate. Further revisions are possible.",
+      final: "Statistics Canada classifies this population estimate as final."
+    };
+    const badge = document.getElementById("estimate");
+    badge.open = false;
+    badge.hidden = !Object.hasOwn(notes, status);
+    if (!badge.hidden) {
+      badge.dataset.status = status;
+      const label = document.getElementById("estimate-label");
+      label.textContent = status[0].toUpperCase() + status.slice(1) + " estimates";
+      label.title = notes[status];
+      document.getElementById("estimate-note").textContent =
+        "Status applies to Canada’s population at the end of this period. " + notes[status];
+    }
   }
 
   const dlRoot = document.getElementById("download-links");
@@ -217,75 +254,11 @@ function renderKpiRibbon() {
   const root = document.getElementById("kpi-ribbon");
   if (!root || !datasets.balance) return;
 
-  const periods = datasets.balance.periods;
-  const idx = periods.indexOf(state.period);
-  const cur = datasets.balance.by_period[state.period];
-  const prev = idx > 0 ? datasets.balance.by_period[periods[idx - 1]] : null;
-  if (!cur) return;
-
-  const ca = cur.canada;
-  const prevCa = prev?.canada;
-  const provinceSet = new Set(datasets.balance.provinces);
-  const visible = cur.rows.filter((r) => state.includeTerritories || provinceSet.has(r.geo));
-  const leader = visible[0];
-  const leaderLabel = leader ? datasets.balance.labels[leader.geo] || leader.geo : "—";
-  const focusedIdx = state.focusGeo ? visible.findIndex((r) => r.geo === state.focusGeo) : -1;
-  const focused = focusedIdx >= 0 ? visible[focusedIdx] : null;
-  const focusLabel = focused ? datasets.balance.labels[focused.geo] || focused.geo : "";
-
-  const deltaPp =
-    ca && prevCa && ca.tot_pct !== null && prevCa.tot_pct !== null
-      ? ca.tot_pct - prevCa.tot_pct
-      : null;
-  const deltaStr =
-    deltaPp !== null
-      ? `${deltaPp >= 0 ? "+" : "−"}${Math.abs(deltaPp).toFixed(2)} pp vs. ${periods[idx - 1]}`
-      : "First period in series";
-
+  const ca = datasets.balance.by_period[state.period].canada;
   const cards = [
-    {
-      label: `Canada Pop (${state.endLabel || state.period.split("/")[1]})`,
-      value: ca ? fmtInt(ca.pop1) : "—",
-      sub: ca ? `Start ${state.startLabel || "Jul 1"}: ${fmtInt(ca.pop0)}` : "",
-      focus: focused ? `${focusLabel}: ${fmtInt(focused.pop1)}` : "",
-      cls: "",
-    },
-    {
-      label: "Canada Net Growth",
-      value: ca ? fmtSignedPct(ca.tot_pct, 2, ca.tot) : "—",
-      sub: ca ? `${fmtSignedInt(ca.tot)} (${deltaStr})` : "",
-      focus: focused ? `${focusLabel}: ${fmtSignedPct(focused.tot_pct, 2, focused.tot)} (${fmtSignedInt(focused.tot)})` : "",
-      cls: ca && ca.tot < 0 ? "neg" : "",
-    },
-    {
-      label: "Net International",
-      value: ca ? fmtSignedInt(ca.intl) : "—",
-      sub: ca ? `${ca.stock != null ? "NPR stock " + fmtInt(ca.stock) : "Imm " + fmtInt(ca.imm)} · Net NPR ${fmtSignedInt(ca.npr)}` : "",
-      focus: focused ? `${focusLabel}: ${fmtSignedInt(focused.intl)} (NPR ${fmtSignedInt(focused.npr)})` : "",
-      cls: ca && ca.intl < 0 ? "neg" : "",
-    },
-    {
-      label: "Natural Change",
-      value: ca ? fmtSignedInt(ca.nat) : "—",
-      sub: ca ? `Births ${fmtInt(ca.births)} · Deaths ${fmtInt(ca.deaths)}` : "",
-      focus: focused ? `${focusLabel}: ${fmtSignedInt(focused.nat)}` : "",
-      cls: ca && ca.nat < 0 ? "neg" : "",
-    },
-    {
-      label: focused ? `Focused · #${focusedIdx + 1} ${focusLabel}` : "Fastest Growing",
-      value: focused
-        ? fmtSignedPct(focused.tot_pct, 2, focused.tot)
-        : leader
-        ? fmtSignedPct(leader.tot_pct, 2, leader.tot)
-        : "—",
-      sub: focused
-        ? `Interprov ${fmtSignedInt(focused.inter)} · Intl ${fmtSignedInt(focused.intl)}`
-        : leader
-        ? `${leaderLabel} (${fmtSignedInt(leader.tot)})`
-        : "",
-      focus: "",
-      cls: focused && focused.tot < 0 ? "neg" : "",
-    },
+    {label:"Population", value:fmtInt(ca.pop1)},
+    {label:"Net change", value:fmtSignedInt(ca.tot)},
+    {label:"Growth rate", value:fmtSignedPct(ca.tot_pct, 2, ca.tot)}
   ];
 
   root.innerHTML = "";
@@ -296,18 +269,9 @@ function renderKpiRibbon() {
     lbl.className = "kpi-label";
     lbl.textContent = c.label;
     const val = document.createElement("div");
-    val.className = c.cls ? `kpi-value ${c.cls}` : "kpi-value";
+    val.className = "kpi-value";
     val.textContent = c.value;
-    const sub = document.createElement("div");
-    sub.className = "kpi-sub";
-    sub.textContent = c.sub;
-    card.append(lbl, val, sub);
-    if (c.focus) {
-      const foc = document.createElement("div");
-      foc.className = "kpi-focus";
-      foc.textContent = c.focus;
-      card.append(foc);
-    }
+    card.append(lbl, val);
     root.appendChild(card);
   }
 }
@@ -374,12 +338,7 @@ function syncControlsFromState() {
   }
   if (clearBtn) clearBtn.hidden = !state.focusGeo;
 
-  // Tabs
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    const active = btn.dataset.tab === state.tab;
-    btn.classList.toggle("active", active);
-    btn.setAttribute("aria-selected", String(active));
-  });
+  syncViews(state, periodObj);
   document.querySelectorAll(".tab-panel").forEach((panel) => {
     panel.classList.toggle("active", panel.dataset.tabPanel === state.tab);
   });
@@ -403,11 +362,19 @@ function renderAll() {
   state.startLabel = current.start ? dateLabel(current.start) : "";
   state.endLabel = current.end ? dateLabel(current.end) : "";
   if (state.mode === "annual") state.savedAnnual = state.period;
+  const geos = current.rows.map(r => r.geo);
+  state.compare = [...new Set(state.compare)].filter(g => geos.includes(g)).slice(0, 4);
+  for (const g of ["Ontario", "Alberta", ...geos]) {
+    if (state.compare.length >= 2) break;
+    if (geos.includes(g) && !state.compare.includes(g)) state.compare.push(g);
+  }
   syncControlsFromState();
   writeHashState();
   resetShareFeedback();
   renderMastheadAndDownloads();
   renderKpiRibbon();
+  if (state.view === "overview") return renderOverview(datasets.balance, state, callbacks.onToggleFocus);
+  if (state.view === "compare") return renderComparison(datasets, state);
 
   if (state.tab === "balance") {
     const [start, end] = parsePeriodYears(state.period);
@@ -485,24 +452,24 @@ function wireEvents() {
     renderAll();
   });
 
-  const tabButtons = [...document.querySelectorAll(".tab-btn")];
-  tabButtons.forEach((btn, idx) => {
-    btn.addEventListener("click", () => {
-      selectTab(btn.dataset.tab);
-      renderAll();
-    });
-    btn.addEventListener("keydown", (evt) => {
-      if (evt.key !== "ArrowRight" && evt.key !== "ArrowLeft") return;
-      evt.preventDefault();
-      const nextIdx =
-        evt.key === "ArrowRight"
-          ? (idx + 1) % tabButtons.length
-          : (idx - 1 + tabButtons.length) % tabButtons.length;
-      const target = tabButtons[nextIdx];
-      selectTab(target.dataset.tab);
-      target.focus();
-      renderAll();
-    });
+  const openAnalysis = chart => {
+    state.view = "explore";
+    state.chart = chart;
+    selectTab(analyses.get(chart).tab);
+    renderAll();
+  };
+  wireViews(view => {
+    if (view === state.view) return;
+    if (view === "explore") return openAnalysis(state.lastChart || "balance");
+    if (state.chart) state.lastChart = state.chart;
+    state.view = view;
+    state.chart = "";
+    selectTab("balance");
+    renderAll();
+  }, openAnalysis, (i, geo) => {
+    if (geo) state.compare[i] = geo;
+    else if (state.compare.length > 2) state.compare.splice(i, 1);
+    renderAll();
   });
 
   // Panel-local toggles
@@ -581,6 +548,16 @@ async function init() {
     }
     datasets.manifest = await fetchJson("data/manifest.json");
     const built = datasets.manifest.built_at_utc;
+    const updated = document.getElementById("dashboard-updated");
+    if (updated) {
+      const time = updated.querySelector("time");
+      time.dateTime = built;
+      time.textContent = new Date(built).toLocaleDateString("en-US", {
+        month: "short", day: "numeric", year: "numeric", timeZone: "America/Toronto",
+      });
+      time.title = "Dashboard built " + built.slice(0, 16).replace("T", " ") + " UTC";
+      updated.hidden = false;
+    }
     for (const time of document.querySelectorAll(".build-time")) {
       time.dateTime = built;
       time.textContent = built.slice(0, 16).replace("T", " ") + " UTC";

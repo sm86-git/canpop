@@ -5,21 +5,34 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-0F172A?style=flat)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D9488?style=flat)](LICENSE)
 
-Python pipeline and static 5-tab dashboard that breaks down Canadian provincial and territorial population growth from 17 public Statistics Canada CSV tables (1971/1972–2025/2026) and generates 250 DPI print charts.
+[**Open the live dashboard**](https://sm86-git.github.io/canpop/)
 
-**Live dashboard:** **[https://sm86-git.github.io/canpop/](https://sm86-git.github.io/canpop/)**
+Explore population growth across Canada’s provinces and territories using 17 Statistics Canada tables. The dashboard opens on the latest rolling 12 months. The Python pipeline also generates annual print charts at 250 DPI.
 
-![The Canadian Demographic Balance (2025/2026, 10 Provinces)](output/canadian_demographic_balance_2025_2026.png)
+## Find a view
 
-*Also generated: [2025/2026 Provinces & Territories with Gross Interprovincial Churn (250 DPI PNG)](output/canadian_demographic_balance_2025_2026_territories_churn.png).*
+- **[Overview](https://sm86-git.github.io/canpop/#view=overview)** shows the national population, net change and growth rate. Select a jurisdiction in the ranking to compare its trend with Canada’s.
+- **[Explore Data](https://sm86-git.github.io/canpop/#view=explore&chart=balance)** groups 17 analyses under six subjects. Choose a subject and use the Analysis menu to switch charts or open the ranked table. Filters & history includes the date slider, historical presets, territory controls and jurisdiction highlight.
+- **[Compare Provinces](https://sm86-git.github.io/canpop/#view=compare&geo=Ontario&geo=Alberta)** compares two to four provinces or territories. Each annual measure gives its reference year. A dash indicates unavailable data.
 
----
+## Read the dates
 
-## Reporting windows
+The bold dates show the population observations at the start and end of the selected window. A quarter ends at the first observation of the next quarter.
 
-Balance and Migration open on the latest rolling 12 months. Select Quarterly for a single calendar quarter or Annual for July-to-July history. A window ending in 2026Q3 closes on October 1, 2026. Quarterly coverage starts in 2021Q3 and rolling coverage in 2022Q2. Shared annual links keep their original period.
+| Window | Example | Population change |
+|---|---|---:|
+| [Rolling 12 months](https://sm86-git.github.io/canpop/#view=overview&mode=rolling&period=2026Q3) | Oct 1, 2025 – Oct 1, 2026 | +136,013 |
+| [Quarterly](https://sm86-git.github.io/canpop/#view=overview&mode=quarter&period=2026Q3) | Jul 1, 2026 – Oct 1, 2026 | +61,529 |
+| [Annual](https://sm86-git.github.io/canpop/#view=overview&period=2025%2F2026) | Jul 1, 2025 – Jul 1, 2026 | +189,425 |
 
-Population comes from the two boundary stocks. International migration (17-10-0040-01), births and deaths (17-10-0059-01), interprovincial moves (17-10-0020-01) and bilateral corridors (17-10-0045-01) sum over the selected quarters. Gross quarterly moves can differ from annual counts. The build checks net flows against overlapping annual balances. Housing starts appear in the ranked table only for complete windows. The remaining tabs and PNGs use annual periods.
+These examples use the data available at [Statistics Canada’s December 16, 2026 release](https://www150.statcan.gc.ca/n1/daily-quotidien/261216/dq261216a-eng.htm). The linked views reflect subsequent revisions. Annual history begins in 1971/1972, quarterly history in 2021Q3 and rolling history in 2022Q2.
+
+- **Estimate status** applies to the population at the end of the window. Select the badge for details. The build reads final, updated and preliminary ranges from the notes for [Table 17-10-0009-01](https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710000901). Where the notes give no recognized status, the badge is omitted.
+- **Dashboard updated** shows when the displayed site was built, in Toronto time. The footer gives the exact UTC timestamp. A code-only deployment can change this date. An unchanged weekly check leaves it alone. Statistics Canada’s publication date is separate.
+
+## Data and refresh schedule
+
+Population comes from the two boundary stocks. International migration (17-10-0040-01), births and deaths (17-10-0059-01), interprovincial moves (17-10-0020-01) and bilateral corridors (17-10-0045-01) sum over the selected quarters. Gross quarterly moves can differ from annual counts. The build checks net flows against overlapping annual balances. Housing starts appear in the ranked table only for complete windows. Housing, economy, demographics, quality of life and PNG exports use annual periods.
 
 Every Wednesday at 18:17 UTC the workflow downloads the 17 archives and compares SHA-256 hashes with the last deployment. Identical downloads skip the build and deployment. Manual runs and pushes still rebuild. Run `uv run canpop-build-site --phases 1-4 --refresh --serve` to refresh locally.
 
@@ -28,6 +41,12 @@ Every Wednesday at 18:17 UTC the workflow downloads the 17 archives and compares
 Headline population growth rates hide opposing drivers underneath. In 2025/2026, British Columbia (+0.14%) grew slightly as interprovincial arrivals (+6,928) and natural increase (+2,113) offset net international outflows (−987), while New Brunswick (+1.01%) grew because international inflows outweighed natural decline (−2,574) alongside 2.8% gross interprovincial mobility (12,218 arrivals and 12,235 departures).
 
 Comparing demographic flows against housing starts, shelter inflation, real GDP per capita, crime severity, and primary healthcare access normally means manually joining 17 Statistics Canada tables with different calendars (July–July, quarterly, and annual), mixed scalar units, geography suffix conventions, and uneven publication lags. `canpop` automates the download, parsing, reconciliation checks, and static site build (~183 KB gzipped JSON payloads, with Plotly.js 2.35.2 loaded from CDN via Subresource Integrity).
+
+## Annual print charts
+
+![Canadian Demographic Balance, 2025/2026, 10 provinces](output/canadian_demographic_balance_2025_2026.png)
+
+[Download the 2025/2026 chart with territories and gross interprovincial churn](output/canadian_demographic_balance_2025_2026_territories_churn.png). The Annual PNG menu always offers the latest July-to-July charts, even when viewing another period.
 
 ## 2025/2026 Preliminary Release Snapshot
 
@@ -39,20 +58,21 @@ Figures below reflect Statistics Canada's preliminary postcensal release for Jul
 
 ---
 
-## Dashboard Tabs & Statistics Canada Sources
+## Explore Data and Statistics Canada sources
 
-All 17 tables download directly from Statistics Canada's public CSV ZIP endpoints (no API key required) and cache locally in `./data/`:
+All 17 tables download directly from public Statistics Canada CSV ZIP endpoints and cache in `./data/`.
 
-| Tab | What It Shows | Statistics Canada Tables |
+| Subject | Analyses | Statistics Canada tables |
 |---|---|---|
-| **1. Demographic Balance & NPRs** | Diverging stacked components bar, sortable table, permanent vs. NPR split, 55-year trajectory | `17-10-0008-01`, `17-10-0009-01`, `17-10-0021-01` |
-| **2. Corridors & Permit Mix** | Origin–destination net flow matrix, gross mobility vs. net migration quadrant, quarterly NPR stock by permit type | `17-10-0022-01`, `17-10-0121-01` |
-| **3. Housing & Economy** | 4-quarter July–June housing starts vs. illustrative demand, Shelter Consumer Price Index (CPI) / median after-tax income vs. domestic migration, Real GDP per capita vs. population growth | `34-10-0135-01`, `18-10-0005-01`, `36-10-0222-01`, `11-10-0190-01` |
-| **4. Age, Crime & Health** | 65+ share & Total Fertility Rate (TFR) vs. natural change, Overall & Violent Crime Severity Index (CSI), Canadian Community Health Survey (CCHS) adults without a regular healthcare provider | `17-10-0005-01`, `13-10-0418-01`, `35-10-0026-01`, `13-10-0905-01` |
-| **5. Structural Signals** | Rolling 4-year cumulative housing balance, 55-year working-age (15–64) per senior (65+) support ratio, Real GDP per capita YoY trajectory, 100%-stacked NPR permit mix | Derived client-side from Tabs 1–4 |
+| Population | Components, ranked table, growth history | 17-10-0008-01, 17-10-0009-01, 17-10-0021-01, 17-10-0059-01 |
+| Migration | Corridors, gross mobility, international flows, permit stocks and composition | 17-10-0020-01, 17-10-0022-01, 17-10-0040-01, 17-10-0045-01, 17-10-0121-01 |
+| Housing | Starts, four-year balance, shelter inflation and income | 34-10-0135-01, 18-10-0005-01, 11-10-0190-01 |
+| Economy | Real GDP per capita and its history | 36-10-0222-01 |
+| Demographics | Aging, fertility and working-age residents per senior | 17-10-0005-01, 13-10-0418-01 |
+| Quality of life | Crime severity and healthcare access | 35-10-0026-01, 13-10-0905-01 |
 
-- **Shareable views:** **Copy view link** encodes the active tab, period, jurisdiction scope, highlight, chart options, and table sort in the URL hash (restored against current published StatCan data).
-- **Source & period transparency:** The Balance table and GDP comparison display matched periods, direct StatCan table links, and the UTC build timestamp. See the [roadmap](docs/roadmap.md) for planned enhancements.
+- **Shareable views:** **Copy view link** encodes the view, analysis, comparison jurisdictions, period, jurisdiction scope, highlight, chart options, and table sort in the URL hash (restored against current published StatCan data).
+- **Source & period transparency:** The ranked table and GDP comparison display matched periods, direct StatCan table links, and the UTC build timestamp. See the [roadmap](docs/roadmap.md) for planned enhancements.
 
 ---
 
@@ -134,6 +154,9 @@ Builds stage into a temporary directory before replacing `--out-dir`; use a dedi
 ```bash
 uv sync --extra dev
 uv run pytest -v -W error               # Warning-free suite across all 55 periods, loaders & JS
+uv run playwright install chromium
+uv run canpop-build-site --phases 1-4
+uv run pytest -m browser -W error
 uv run python -m canpop.site.revisions --previous prev/data --current site/data --out reports
 ```
 
@@ -142,7 +165,7 @@ uv run python -m canpop.site.revisions --previous prev/data --current site/data 
 **Fork & self-host on GitHub Pages:**
 1. Fork this repository with default branch `main`.
 2. In **Settings → Pages → Build and deployment → Source**, choose **GitHub Actions**.
-3. Run [deploy-pages.yml](.github/workflows/deploy-pages.yml) once manually via **Actions → Run workflow** on `main` with `first_release: true` to establish the initial baseline. Subsequent pushes to `main`, manual dispatches, and weekly scheduled runs automatically refresh StatCan ZIPs, check revisions and Chromium rendering, retain a SHA-256-verified release bundle for 90 days, and deploy to Pages. *(Note: GitHub pauses scheduled workflows after 60 days without repo activity; if the latest release artifact expires past 90 days, automated runs fail closed until you re-bootstrap via `workflow_dispatch` with `first_release: true`.)*
+3. Run [deploy-pages.yml](.github/workflows/deploy-pages.yml) once manually via **Actions → Run workflow** on `main` with `first_release: true` to establish the initial baseline. Subsequent pushes to `main`, manual dispatches, and weekly runs that detect changed archives automatically refresh StatCan ZIPs, check revisions and Chromium rendering, retain a SHA-256-verified release bundle for 90 days, and deploy to Pages. *(Note: GitHub pauses scheduled workflows after 60 days without repo activity; if the latest release artifact expires past 90 days, automated runs fail closed until you re-bootstrap via `workflow_dispatch` with `first_release: true`.)*
 
 ## License & Data Attribution
 

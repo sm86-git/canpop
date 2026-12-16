@@ -2,7 +2,9 @@
 
 import json
 import os
+from datetime import datetime
 from functools import partial
+from zoneinfo import ZoneInfo
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -11,13 +13,14 @@ import pytest
 
 pytestmark = pytest.mark.browser
 
-TABS = {
-    "balance": "balance",
-    "migration": "corridors",
-    "economy": "housing",
-    "social": "age-fertility",
-    "signals": "support-ratio",
-}
+def open_analysis(page, key):
+    page.locator('[data-view="explore"]').click()
+    page.locator("#analysis").select_option(key)
+
+
+def open_filters(page):
+    if not page.locator("#filters").evaluate("el => el.open"):
+        page.locator("#filters summary").click()
 
 
 class SiteHandler(SimpleHTTPRequestHandler):
@@ -125,37 +128,62 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
             expect(ribbon).to_contain_text(f"{windows['rolling']['by_period'][latest]['canada']['tot']:,}")
             expect(page.locator("#period-select")).to_have_value(latest)
             expect(page.locator('[data-mode="rolling"]')).to_have_attribute("aria-pressed", "true")
-            expect(page.locator("#chart-trend .main-svg").first).to_be_visible()
+            updated = page.locator("#dashboard-updated time")
+            built = datetime.fromisoformat(manifest["built_at_utc"]).astimezone(ZoneInfo("America/Toronto"))
+            expect(updated).to_be_visible()
+            expect(updated).to_have_attribute("datetime", manifest["built_at_utc"])
+            expect(updated).to_have_text(f"{built:%b} {built.day}, {built.year}")
+            end = windows["rolling"]["by_period"][latest]["end"]
+            status = manifest["population_status"][end]
+            expect(page.locator("#estimate-label")).to_have_text(status.capitalize() + " estimates")
+            page.locator("#estimate-label").click()
+            expect(page.locator("#estimate-note")).to_be_visible()
+            _check_viewport(page)
+            page.keyboard.press("Escape")
+            expect(page.locator("#estimate-note")).to_be_hidden()
+            expect(page.locator("#national-history .main-svg").first).to_be_visible()
+            expect(page.locator("#ranking button")).to_have_count(10)
+            expect(page.locator("#kpi-ribbon .kpi-card")).to_have_count(3)
+            expect(page.locator("#drivers strong").last).to_contain_text(f"{windows['rolling']['by_period'][latest]['canada']['tot']:,}")
             _check_viewport(page)
             page.locator('[data-mode="quarter"]').click()
             expect(ribbon).to_contain_text(f"{windows['quarter']['by_period'][latest]['canada']['tot']:,}")
             page.reload()
             expect(page.locator('[data-mode="quarter"]')).to_have_attribute("aria-pressed", "true")
-            page.locator("#tab-migration").click()
+            open_analysis(page, "corridors")
             expect(page.locator("#chart-corridors .main-svg").first).to_be_visible()
-            page.locator("#tab-economy").click()
+            open_analysis(page, "gdp")
             expect(page.locator("#period-select")).to_have_value(manifest["latest_period"])
-            page.locator("#tab-balance").click()
+            open_analysis(page, "table")
             expect(page.locator("#period-select")).to_have_value(latest)
             page.locator('[data-mode="annual"]').click()
             annual = json.loads((directory / "data/balance.json").read_text())
             expect(ribbon).to_contain_text(f"{annual['by_period'][manifest['latest_period']]['canada']['tot']:,}")
             page.locator("#period-select").select_option("2024/2025")
             expect(page.locator("#balance-period")).to_have_text("July 1, 2024 to July 1, 2025.")
+            expect(page.locator("#subtitle")).to_have_text("July 1, 2024 – July 1, 2025")
+            expect(updated).to_have_attribute("datetime", manifest["built_at_utc"])
             _check_sources(page, "balance", manifest, ["17-10-0008-01", "17-10-0009-01", "17-10-0021-01"])
             page.locator("#period-select").select_option(manifest["latest_period"])
-            for tab, chart in TABS.items():
-                page.locator(f"#tab-{tab}").click()
+            charts = page.locator("#analysis option").evaluate_all("options => options.map(o => o.value)")
+            assert len(charts) == 17
+            for chart in charts:
+                open_analysis(page, chart)
+                expect(page.locator("#panel-root article:visible")).to_have_count(1)
+                if chart == "table":
+                    expect(page.locator("#balance-table")).to_be_visible()
+                    continue
                 if chart == "housing" and manifest["latest_period"] not in housing_periods:
                     expect(page.locator("#chart-housing .empty-state")).to_be_visible()
                 else:
                     expect(page.locator(f"#chart-{chart} .main-svg").first).to_be_visible()
                 _check_viewport(page)
             if width == 390:
-                page.locator("#tab-balance").click()
+                open_analysis(page, "table")
                 table = page.locator(".table-wrap")
                 assert table.evaluate("(el) => el.scrollWidth > el.clientWidth")
-                page.locator("#tab-signals").click()
+                open_analysis(page, "housing-backlog")
+            open_analysis(page, "housing-backlog")
             page.locator("#period-select").select_option("1971/1972")
             expect(page.locator("#chart-housing-backlog .empty-state")).to_be_visible()
             for link in page.locator("#download-links a").all():
@@ -164,6 +192,7 @@ def test_dashboard(browser, release_site, width, height, cap_gdp, request, tmp_p
             page.locator("#chart-housing-backlog").get_by_role("button", name="Jump to 1974/1975").click()
             expect(page.locator("#period-select")).to_have_value("1974/1975")
             expect(page.locator("#chart-housing-backlog .main-svg").first).to_be_visible()
+            open_filters(page)
             page.get_by_text("2018/2019 Pre-COVID", exact=True).click()
             expect(page.locator("#period-select")).to_have_value("2018/2019")
             _check_viewport(page)
@@ -197,7 +226,9 @@ def test_share_view_reopens_chart_settings(browser, release_site, clipboard_avai
 
         page = context.new_page()
         page.goto(f"{url}/#tab=signals&period=2024/2025")
+        open_filters(page)
         page.locator("#focus-select").select_option("New Brunswick")
+        page.keyboard.press("Escape")
         page.locator("#btn-backlog-ratio").click()
         page.locator("#btn-gdp-all").click()
         page.get_by_role("button", name="Copy view link").click()
@@ -236,7 +267,9 @@ def test_window_controls_update_chart_table_and_shared_state(browser, release_si
         select = page.locator("#period-select")
         expect(select).to_have_value("2024Q1")
         expect(page.locator("#balance-period")).to_have_text("Jan 1, 2024 to Apr 1, 2024.")
+        open_filters(page)
         page.locator("#period-slider").press("ArrowRight")
+        page.keyboard.press("Escape")
         expect(select).to_have_value("2024Q2")
         for mode in ("rolling", "quarter", "annual", "rolling", "quarter", "annual"):
             button = page.locator(f'[data-mode="{mode}"]')
@@ -256,17 +289,19 @@ def test_window_controls_update_chart_table_and_shared_state(browser, release_si
             assert page.locator("#period-slider").get_attribute("max") == str(len(data["periods"]) - 1)
         page.locator('[data-mode="quarter"]').click()
         select.select_option("2021Q3")
-        page.locator("#tab-migration").click()
+        open_analysis(page, "corridors")
         expect(page.locator("#corridor-title")).to_contain_text("2021Q3")
-        page.locator("#tab-social").click()
+        open_analysis(page, "age-fertility")
         expect(page.locator("#frequency")).to_be_hidden()
-        page.locator("#tab-balance").click()
+        open_analysis(page, "table")
         expect(select).to_have_value("2021Q3")
         page.reload()
         expect(select).to_have_value("2021Q3")
         expect(page.locator("#focus-select")).to_have_value("Nunavut")
+        open_filters(page)
         page.locator("#pill-latest").click()
         expect(select).to_have_value(windows["quarter"]["latest_period"])
+        open_filters(page)
         page.locator("#btn-prov-only").click()
         expect(page.locator("#focus-select")).to_have_value("")
         expect(page.locator("#balance-tbody tr")).to_have_count(10)
@@ -288,3 +323,43 @@ def test_annual_only_manifest_handles_quarter_link(browser, release_site):
         expect(page.locator("#frequency")).to_be_hidden()
         expect(page.locator("#chart-balance .main-svg").first).to_be_visible()
         assert "mode=" not in page.url
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_comparison_and_exploration(browser, release_site, width):
+    from playwright.sync_api import expect
+
+    url, directory = release_site
+    windows = json.loads((directory / "data/quarterly.json").read_text())
+    with browser.new_context(viewport={"width": width, "height": 900}) as context:
+        context.route("**/static.cloudflareinsights.com/**", lambda r: r.fulfill(status=204))
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url)
+        page.locator("#ranking button").first.click()
+        expect(page.locator("#national-history .legendtext")).to_have_count(2)
+        page.locator('[data-view="compare"]').click()
+        page.get_by_label("Jurisdiction 3", exact=True).select_option("Quebec")
+        page.get_by_label("Jurisdiction 4", exact=True).select_option("Nunavut")
+        expect(page.locator("#choices select")).to_have_count(4)
+        expect(page.locator("#comparison thead th")).to_have_count(5)
+        _check_viewport(page)
+        page.locator('[data-mode="quarter"]').click()
+        page.locator("#period-select").select_option("2024Q1")
+        page.reload()
+        expect(page.locator("#period-select")).to_have_value("2024Q1")
+        expect(page.locator("#comparison thead th").last).to_have_text("Nunavut")
+        selected = windows["quarter"]["by_period"]["2024Q1"]["rows"]
+        ontario = next(r for r in selected if r["geo"] == "Ontario")
+        expect(page.locator("#comparison tbody td").first).to_have_text(f"{ontario['pop1']:,}")
+        page.get_by_role("button", name="Remove Nunavut").click()
+        page.get_by_role("button", name="Remove Quebec").click()
+        expect(page.locator("#choices button")).to_have_count(0)
+        open_analysis(page, "npr-share")
+        expect(page.locator("#badge-npr-share")).to_contain_text("2024-04-01")
+        page.locator('[data-view="overview"]').click()
+        page.locator('[data-analysis="table"]').click()
+        expect(page.locator("#balance-table")).to_be_visible()
+        expect(page.locator("#period-select")).to_have_value("2024Q1")
+        assert not errors

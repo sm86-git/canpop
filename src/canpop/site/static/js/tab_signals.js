@@ -39,10 +39,10 @@ export function renderTabSignals(
     .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
     .map((r) => ({ ...r, label: balanceData.labels[r.geo] || r.geo }));
 
-  renderHousingBacklogPanel(balanceData, economyData, rows, state, callbacks);
-  renderSupportRatioPanel(balanceData, socialData, state);
-  renderGdpTrajectoryPanel(balanceData, economyData, state);
-  renderNprSharePanel(balanceData, migrationData, rows, state, callbacks);
+  if (!state.chart || state.chart === "housing-backlog") renderHousingBacklogPanel(balanceData, economyData, rows, state, callbacks);
+  if (!state.chart || state.chart === "support-ratio") renderSupportRatioPanel(balanceData, socialData, state);
+  if (!state.chart || state.chart === "gdp-trajectory") renderGdpTrajectoryPanel(balanceData, economyData, state);
+  if (!state.chart || state.chart === "npr-share") renderNprSharePanel(balanceData, migrationData, rows, state, callbacks);
 }
 
 function renderHousingBacklogPanel(balanceData, economyData, rows, state, callbacks) {
@@ -475,7 +475,8 @@ function renderNprSharePanel(balanceData, migrationData, rows, state, callbacks)
   const julyYears = dates
     .filter((d) => d.endsWith("-07-01"))
     .map((d) => Number(d.slice(0, 4)));
-  const alignNpr = resolveSecondaryYear(state.period, julyYears, "end_year", 2);
+  const end = balanceData.by_period[state.period]?.end;
+  const alignNpr = end ? {status:"aligned", lagYears:0} : resolveSecondaryYear(state.period, julyYears, "end_year", 2);
   if (alignNpr.status === "unavailable") {
     setBadge(badge, "unavailable", alignNpr.badgeText);
     const jumpStart = alignNpr.availableMax !== null ? alignNpr.availableMax - 1 : null;
@@ -489,7 +490,7 @@ function renderNprSharePanel(balanceData, migrationData, rows, state, callbacks)
     return;
   }
 
-  const matchedDate = `${alignNpr.matchedYear}-07-01`;
+  const matchedDate = end ? end + "-01" : `${alignNpr.matchedYear}-07-01`;
   const dateIdx = dates.indexOf(matchedDate);
   const lagUnit = alignNpr.lagYears === 1 ? "yr" : "yrs";
   setBadge(

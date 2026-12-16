@@ -47,9 +47,9 @@ export function renderTabEconomy(balanceData, economyData, state, callbacks) {
     .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
     .map((r) => ({ ...r, label: balanceData.labels[r.geo] || r.geo }));
 
-  renderHousingPanel(economyData.housing_starts, rows, balanceData.periods, state, callbacks);
-  renderAffordPanel(economyData, rows, balanceData.periods, state, callbacks);
-  renderGdpPanel(economyData.gdp, balanceData, state, callbacks, periodNote);
+  if (!state.chart || state.chart === "housing") renderHousingPanel(economyData.housing_starts, rows, balanceData.periods, state, callbacks);
+  if (!state.chart || state.chart === "afford") renderAffordPanel(economyData, rows, balanceData.periods, state, callbacks);
+  if (!state.chart || state.chart === "gdp") renderGdpPanel(economyData.gdp, balanceData, state, callbacks, periodNote);
 }
 
 function renderHousingPanel(housingData, rows, availablePeriods, state, callbacks) {

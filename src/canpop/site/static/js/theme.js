@@ -98,6 +98,9 @@ export function fmtFixed(val, digits = 1, suffix = "") {
 export function mountPlot(el, traces, layout, config = PLOTLY_CONFIG) {
   if (!el || !window.Plotly) return;
   el.querySelectorAll(".empty-state").forEach((node) => node.remove());
+  if (layout.legend?.orientation === "h" && layout.legend.y > 1) {
+    layout.legend = { ...layout.legend, y: 1.03, yanchor: "bottom" };
+  }
   window.Plotly.react(el, traces, layout, config);
 }
 

@@ -438,3 +438,23 @@ def test_quarterly_revision_accepts_reordering_and_reports_changes(built_full_si
     assert summary["quarter_corridors"]["changed"] == 1
     assert summary["rolling"]["changed"] == 1
     assert summary["rolling_corridors"]["changed"] == 0
+
+
+def test_population_status_follows_statcan_notes(tmp_path):
+    import zipfile
+    from canpop.site.build import _population_status
+
+    archive = tmp_path / "17100009-eng.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("17100009_MetaData.csv",
+                   '3,"Estimates are final intercensal from July 1, 2020 to April 1, 2021, '
+                   'final postcensal from July 1, 2021 to July 1, 2023, updated postcensal '
+                   'from October 1, 2023 to April 1, 2026 and preliminary postcensal from July 1, 2026."')
+    status = _population_status(tmp_path, "2026-10-01")
+    assert status["2021-04"] == status["2023-07"] == "final"
+    assert status["2023-10"] == status["2026-04"] == "updated"
+    assert status["2026-07"] == status["2026-10"] == "preliminary"
+    assert "2027-01" not in status
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("17100009_MetaData.csv", '3,"Unknown estimate status"')
+    assert _population_status(tmp_path, "2026-10-01") == {}

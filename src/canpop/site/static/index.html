@@ -6,7 +6,7 @@
   <title>The Canadian Demographic Balance — Interactive Dashboard</title>
   <meta
     name="description"
-    content="Interactive 5-tab Canadian Demographic Balance dashboard reconciled from 17 official Statistics Canada tables: population components, interprovincial corridors, NPR permits, housing, GDP per capita, crime severity, healthcare access, and structural signals."
+    content="Interactive Canadian Demographic Balance dashboard reconciled from 17 official Statistics Canada tables: population components, interprovincial corridors, NPR permits, housing, GDP per capita, crime severity, healthcare access, and structural signals."
   />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="The Canadian Demographic Balance — Interactive Dashboard" />
@@ -37,10 +37,7 @@
   <div class="page-shell">
     <header class="masthead">
       <div class="masthead-left">
-        <h1>Canadian Demographic Balance</h1>
-        <p id="subtitle" class="subtitle">
-          Where Canada is growing, shrinking &amp; why &nbsp;|&nbsp; Loading Statistics Canada data…
-        </p>
+        <h1><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path fill="currentColor" d="M1 10h5v11H1zm7-5h5v16H8zm7-4h5v20h-5z"/></svg> Canadian Demographic Balance</h1>
       </div>
       <div class="masthead-tools">
         <div class="masthead-actions">
@@ -55,28 +52,35 @@
       </div>
     </header>
 
-    <section class="control-bar" aria-label="Global dashboard controls">
-      <div class="control-group control-period">
-        <div class="period-header">
+    <nav class="primary" aria-label="Main views">
+      <button data-view="overview">Overview</button>
+      <button data-view="explore">Explore Data</button>
+      <button data-view="compare">Compare Provinces</button>
+    </nav>
+    <div id="explorer" hidden>
+      <nav id="topics" aria-label="Subjects"></nav>
+      <label>Analysis <select id="analysis"></select></label>
+    </div>
+    <section class="control-bar" aria-label="Reporting period and filters">
           <div class="segmented segmented-sm" id="frequency" role="group" aria-label="Reporting window" hidden>
             <button type="button" class="seg-btn" data-mode="rolling">Rolling 12 months</button>
             <button type="button" class="seg-btn" data-mode="quarter">Quarterly</button>
             <button type="button" class="seg-btn" data-mode="annual">Annual</button>
           </div>
           <label for="period-select" id="annual-label">Annual · July to July</label>
+      <select id="period-select" aria-label="Select demographic period"></select>
+      <details id="filters">
+        <summary>Filters &amp; history</summary>
+        <div class="filter-content">
+          <label for="period-slider">Browse history</label>
+          <input id="period-slider" type="range" min="0" aria-label="Period slider" />
           <div class="preset-pills" id="preset-pills">
             <button type="button" id="pill-latest" class="pill" data-period="2025/2026">Latest</button>
             <button type="button" class="pill" data-period="2023/2024">2023/2024 Peak</button>
             <button type="button" class="pill" data-period="2018/2019">2018/2019 Pre-COVID</button>
             <button type="button" class="pill" data-period="1985/1986">1985/1986</button>
           </div>
-        </div>
-        <div class="period-row">
-          <select id="period-select" aria-label="Select demographic period"></select>
-          <input id="period-slider" type="range" min="0" max="54" value="54" aria-label="Period slider" />
-        </div>
-      </div>
-
+          <div id="geo-controls">
       <div class="control-group">
         <span class="control-label" id="lbl-jurisdictions">Jurisdictions</span>
         <div class="segmented" role="group" aria-labelledby="lbl-jurisdictions">
@@ -94,37 +98,68 @@
           <button type="button" id="btn-clear-focus" class="btn-subtle" hidden>Clear</button>
         </div>
       </div>
+          </div>
+        </div>
+      </details>
     </section>
-
+    <div class="report-period">
+      <strong id="subtitle" class="subtitle" aria-live="polite">Loading Statistics Canada data…</strong>
+      <details id="estimate" hidden>
+        <summary id="estimate-label"></summary>
+        <div><span id="estimate-note"></span>
+          <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1710000901">StatCan population estimates</a>
+        </div>
+      </details>
+      <span id="scope"></span>
+      <span id="dashboard-updated" hidden>Dashboard updated <time></time></span>
+    </div>
+    <aside id="focus-summary" hidden>
+      <strong id="focus-name"></strong>
+      <span id="focus-values"></span>
+      <button class="btn-subtle" id="remove-highlight">Clear highlight</button>
+    </aside>
+    <div id="intro" hidden>
+      <h2 id="headline"></h2>
+      <p id="context"></p>
+    </div>
     <section class="kpi-ribbon" id="kpi-ribbon" aria-label="National summary KPIs"></section>
-
-    <nav class="tab-nav" role="tablist" aria-label="Dashboard panels">
-      <button type="button" id="tab-balance" class="tab-btn active" role="tab" data-tab="balance" aria-controls="panel-balance" aria-selected="true">
-        Balance
-      </button>
-      <button type="button" id="tab-migration" class="tab-btn" role="tab" data-tab="migration" aria-controls="panel-migration" aria-selected="false">
-        Migration
-      </button>
-      <button type="button" id="tab-economy" class="tab-btn" role="tab" data-tab="economy" aria-controls="panel-economy" aria-selected="false">
-        Housing &amp; Economy
-      </button>
-      <button type="button" id="tab-social" class="tab-btn" role="tab" data-tab="social" aria-controls="panel-social" aria-selected="false">
-        Age, Crime &amp; Health
-      </button>
-      <button type="button" id="tab-signals" class="tab-btn" role="tab" data-tab="signals" aria-controls="panel-signals" aria-selected="false">
-        Structural Signals
-      </button>
-    </nav>
-
-    <main id="panel-root">
+    <section id="overview" hidden>
+      <article class="card story">
+        <h2 id="rank-title">Where is Canada growing?</h2>
+        <p id="rank-note"></p>
+        <div id="ranking"></div>
+        <button class="story-link" data-analysis="table">View the full table →</button>
+      </article>
+      <article class="card story">
+        <h2>What drove the change?</h2>
+        <p id="drivers-note"></p>
+        <div id="drivers"></div>
+        <details class="detail"><summary>National figures and rate change</summary><dl id="detail-list"></dl></details>
+        <button class="story-link" data-analysis="npr-split">Explore international migration →</button>
+      </article>
+      <article class="card story">
+        <h2>How has growth changed?</h2>
+        <p id="history-note"></p>
+        <div id="national-history"></div>
+        <button class="story-link" data-analysis="trend">Compare provincial trends →</button>
+      </article>
+      <nav id="more-topics" aria-label="Explore more subjects"></nav>
+    </section>
+    <section id="compare" class="card story" hidden>
+      <h2>Compare provinces and territories</h2>
+      <p>Choose two to four jurisdictions. Annual indicators show their own reference years. A dash means no matching figure is available.</p>
+      <div id="choices"></div>
+      <div class="comparison" tabindex="0" role="region" aria-label="Comparison table"><table id="comparison"></table></div>
+    </section>
+    <main id="panel-root" hidden>
       <!-- TAB 1: DEMOGRAPHIC BALANCE -->
-      <section class="tab-panel active" id="panel-balance" role="tabpanel" aria-labelledby="tab-balance" data-tab-panel="balance">
+      <section class="tab-panel active" id="panel-balance" aria-label="Population" data-tab-panel="balance">
         <div class="grid-hero">
           <article class="card">
             <div class="card-header">
               <div>
                 <h2>Components of Population Growth</h2>
-                <p class="card-sub">Click any bar or table row to highlight that jurisdiction across all tabs.</p>
+                <p class="card-sub">Select a bar to highlight the jurisdiction across analyses.</p>
               </div>
               <div class="header-right">
                 <div class="segmented segmented-sm" role="group" aria-label="Chart scale">
@@ -208,7 +243,7 @@
       </section>
 
       <!-- TAB 2: CORRIDORS & PERMIT MIX -->
-      <section class="tab-panel" id="panel-migration" role="tabpanel" aria-labelledby="tab-migration" data-tab-panel="migration">
+      <section class="tab-panel" id="panel-migration" aria-label="Migration" data-tab-panel="migration">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
@@ -249,7 +284,7 @@
       </section>
 
       <!-- TAB 3: HOUSING & ECONOMY -->
-      <section class="tab-panel" id="panel-economy" role="tabpanel" aria-labelledby="tab-economy" data-tab-panel="economy">
+      <section class="tab-panel" id="panel-economy" aria-label="Housing and economy" data-tab-panel="economy">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
@@ -300,7 +335,7 @@
       </section>
 
       <!-- TAB 4: AGE, CRIME & HEALTH -->
-      <section class="tab-panel" id="panel-social" role="tabpanel" aria-labelledby="tab-social" data-tab-panel="social">
+      <section class="tab-panel" id="panel-social" aria-label="Demographics and quality of life" data-tab-panel="social">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
@@ -339,7 +374,7 @@
       </section>
 
       <!-- TAB 5: STRUCTURAL SIGNALS (SECOND-ORDER MULTI-YEAR ANALYTICS) -->
-      <section class="tab-panel" id="panel-signals" role="tabpanel" aria-labelledby="tab-signals" data-tab-panel="signals">
+      <section class="tab-panel" id="panel-signals" aria-label="Long-term trends" data-tab-panel="signals">
         <div class="grid-two">
           <article class="card">
             <div class="card-header">
@@ -405,12 +440,13 @@
     </main>
 
     <footer class="site-footer">
-      <p id="footer-sources">
-        Sources: Statistics Canada Tables 17-10-0008-01, 17-10-0009-01, 17-10-0021-01, 17-10-0022-01,
+      <details><summary>Sources &amp; methodology</summary><p id="footer-sources">
+        Statistics Canada Tables 17-10-0008-01, 17-10-0009-01, 17-10-0021-01, 17-10-0022-01,
         17-10-0020-01, 17-10-0040-01, 17-10-0045-01, 17-10-0059-01, 17-10-0121-01, 34-10-0135-01, 18-10-0005-01, 36-10-0222-01, 11-10-0190-01, 17-10-0005-01,
         13-10-0418-01, 35-10-0026-01 &amp; 13-10-0905-01.
       </p>
       <p id="footer-build" class="footer-meta"></p>
+      </details>
     </footer>
   </div>
 </body>

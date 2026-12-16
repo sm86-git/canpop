@@ -40,9 +40,9 @@ export function renderTabSocial(balanceData, socialData, state, callbacks) {
     .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
     .map((r) => ({ ...r, label: balanceData.labels[r.geo] || r.geo }));
 
-  renderAgeFertilityPanel(socialData, rows, balanceData.periods, state, callbacks);
-  renderCrimePanel(socialData.crime, rows, balanceData.periods, state, callbacks);
-  renderHealthPanel(socialData, rows, balanceData.periods, state, callbacks);
+  if (!state.chart || state.chart === "age-fertility") renderAgeFertilityPanel(socialData, rows, balanceData.periods, state, callbacks);
+  if (!state.chart || state.chart === "crime") renderCrimePanel(socialData.crime, rows, balanceData.periods, state, callbacks);
+  if (!state.chart || state.chart === "health") renderHealthPanel(socialData, rows, balanceData.periods, state, callbacks);
 }
 
 function renderAgeFertilityPanel(socialData, rows, availablePeriods, state, callbacks) {

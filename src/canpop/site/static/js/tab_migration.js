@@ -37,9 +37,9 @@ export function renderTabMigration(balanceData, migrationData, state, callbacks)
     .filter((r) => state.includeTerritories || provinceSet.has(r.geo))
     .map((r) => ({ ...r, label: balanceData.labels[r.geo] || r.geo }));
 
-  renderCorridors(migrationData, rows, state, callbacks);
-  renderChurnQuadrant(rows, state, callbacks);
-  renderNprPermits(migrationData, balanceData.labels, state);
+  if (!state.chart || state.chart === "corridors") renderCorridors(migrationData, rows, state, callbacks);
+  if (!state.chart || state.chart === "churn-quadrant") renderChurnQuadrant(rows, state, callbacks);
+  if (!state.chart || state.chart === "npr-permits") renderNprPermits(migrationData, balanceData.labels, state);
 }
 
 function renderCorridors(migrationData, rows, state, callbacks) {
@@ -78,7 +78,7 @@ function renderCorridors(migrationData, rows, state, callbacks) {
     if (titleEl) titleEl.textContent = `Interprovincial Net Flow Matrix (${state.period})`;
     if (subEl) {
       subEl.textContent =
-        "Cell value = Net gain to Column destination from Row origin (Teal = destination gained, Terracotta = origin gained).";
+        "Cell value = Net gain to Column destination from Row origin (Blue = destination gained, red = origin gained).";
     }
 
     // Order by net interprovincial descending for cleaner structure

@@ -52,10 +52,10 @@ export function renderTabBalance(balanceData, state, callbacks) {
       npr_pct: (r.npr / r.pop0) * 100.0,
     }));
 
-  renderBalanceChart(filtered, state, callbacks);
-  renderBalanceTable(filtered, state, callbacks);
-  renderNprSplitChart(filtered, state, callbacks);
-  renderTrendChart(balanceData, filtered, state);
+  if (!state.chart || state.chart === "balance") renderBalanceChart(filtered, state, callbacks);
+  if (!state.chart || state.chart === "table") renderBalanceTable(filtered, state, callbacks);
+  if (!state.chart || state.chart === "npr-split") renderNprSplitChart(filtered, state, callbacks);
+  if (!state.chart || state.chart === "trend") renderTrendChart(balanceData, filtered, state);
 }
 
 function renderBalanceChart(rows, state, callbacks) {

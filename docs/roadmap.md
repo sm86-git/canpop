@@ -1,19 +1,20 @@
 # `canpop` Roadmap
 
-`canpop` is a static, zero-backend 5-tab Canadian demographic dashboard and 250+ DPI chart pipeline backed by 13 Statistics Canada CSV tables. Completed milestones live in the [git history](https://github.com/sm86-git/canpop/commits/main); this document tracks upcoming work only.
+`canpop` is a static Canadian demographic dashboard with Overview, Explore Data and Compare Provinces. Its dashboard and annual print charts draw on 17 Statistics Canada tables. See the [README](../README.md) for current features and the [git history](https://github.com/sm86-git/canpop/commits/main) for completed work.
 
 ---
 
 ## Now
 
-- **Reader validation on shared views:** Run lightweight, uncoached checks with readers sharing historical comparisons to confirm they recover the exact figure, matched period, and Statistics Canada source—and understand that shared links reflect current revised StatCan data rather than frozen snapshots.
-- **Consistent source & period notes across all tabs:** Extend the inline StatCan table links, UTC build timestamp, and matched-period explanations (currently on the Balance table and GDP scatter) to Tabs 2, 3 (Housing & Affordability), 4, and 5.
+- Check that readers opening a shared comparison can identify the reporting window, estimate status and dashboard update date, and understand that the figures may be revised.
+- Extend direct table links and matched-year explanations from the ranked table and GDP comparison to the remaining analyses.
+- Add source publication dates where a release can be reliably matched to the displayed data. Keep them separate from the dashboard build timestamp.
 - **CI runtime maintenance:** Update pinned GitHub Actions commit SHAs as upstream actions migrate to newer Node.js runtimes.
 
 ## Next
 
-- **Browser-side CSV export (Balance table):** Generate CSV directly from the rendered Balance rows—preserving selected period, geography scope, sort order, signed values, and blank-vs-zero distinctions—annotated with build timestamp, units, and source table IDs.
-- **Housing household-size sensitivity / Census benchmarks:** Add either a household-size sensitivity control (e.g., `2.2–2.8` persons/household) or province- and decade-varying Census average household sizes alongside the illustrative `ΔPop ÷ 2.4` heuristic on Tabs 3 and 5A.
+- **Browser-side CSV export (ranked table):** Generate CSV directly from the rendered population rows—preserving selected period, geography scope, sort order, signed values, and blank-vs-zero distinctions—annotated with build timestamp, units, and source table IDs.
+- **Housing household-size sensitivity / Census benchmarks:** Add either a household-size sensitivity control (e.g., `2.2–2.8` persons/household) or province- and decade-varying Census average household sizes alongside the illustrative `ΔPop ÷ 2.4` heuristic in Housing starts and Four-year housing balance.
 - **Mobile & social-ready single-panel PNG export:** Offer clean single-chart PNG exports with readable mobile typography and source/caveat footers alongside the 250 DPI print PNGs.
 - **Housing completions & under-construction context:** Pair CMHC starts with completions (`34-10-0135-01`) to distinguish pipeline starts from finished supply.
 
